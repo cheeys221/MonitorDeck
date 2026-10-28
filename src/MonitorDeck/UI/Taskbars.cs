@@ -690,6 +690,7 @@ namespace MonitorDeck.UI
         /// </summary>
         void BuildCentered(DockPanel dock, Dock tail, Orientation orientation)
         {
+            var leadDock = Vertical ? Dock.Top : Dock.Left;
             var group = new StackPanel { Orientation = orientation };
             foreach (var el in new FrameworkElement[] { _startHost, _desktops, _pinned })
                 if (el != null && dock.Children.Contains(el)) { dock.Children.Remove(el); group.Children.Add(el); }
@@ -709,7 +710,11 @@ namespace MonitorDeck.UI
                 double tailSize = dock.Children.OfType<FrameworkElement>()
                     .Where(c => c.Visibility != Visibility.Collapsed && DockPanel.GetDock(c) == tail && c.Parent == dock && c != dock.Children[dock.Children.Count - 1])
                     .Sum(c => Vertical ? c.ActualHeight + c.Margin.Top + c.Margin.Bottom : c.ActualWidth + c.Margin.Left + c.Margin.Right);
-                double pos = Math.Max(0, Math.Min((total - size) / 2, total - tailSize - size - 4));
+                // Things on the leading side (the weather) stay clear of the group too.
+                double leadSize = dock.Children.OfType<FrameworkElement>()
+                    .Where(c => c.Visibility != Visibility.Collapsed && DockPanel.GetDock(c) == leadDock && c.Parent == dock && c != dock.Children[dock.Children.Count - 1])
+                    .Sum(c => Vertical ? c.ActualHeight + c.Margin.Top + c.Margin.Bottom : c.ActualWidth + c.Margin.Left + c.Margin.Right);
+                double pos = Math.Max(leadSize, Math.Min((total - size) / 2, total - tailSize - size - 4));
                 var m = Vertical ? new Thickness(0, pos, 0, 0) : new Thickness(pos, 0, 0, 0);
                 if (Math.Abs((Vertical ? group.Margin.Top : group.Margin.Left) - pos) > 0.5) group.Margin = m;
             }
@@ -951,8 +956,70 @@ namespace MonitorDeck.UI
         Image _mediaArt;
         readonly DispatcherTimer _extrasTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
 
+        // ---------------- weather (far left, like Windows 11) ----------------
+
+        readonly DispatcherTimer _weatherTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(20) };
+        TextBlock _weatherIcon, _weatherTemp, _weatherDesc;
+        Border _weatherHost;
+        WeatherReport _weather;
+
+        void BuildWeather(DockPanel dock, Dock lead, Orientation orientation)
+        {
+            bool twoLines = !Vertical && ThicknessDip >= 40;
+            _weatherIcon = new TextBlock { FontFamily = new FontFamily("Segoe UI Symbol"), FontSize = 18, Foreground = TextBrush, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Text = "☁" };
+            _weatherIcon.Margin = Vertical ? new Thickness(0, 0, 0, 2) : new Thickness(0, 0, 8, 0);
+            _weatherTemp = new TextBlock { FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = TextBrush, Text = "…", HorizontalAlignment = HorizontalAlignment.Center };
+            _weatherDesc = new TextBlock { FontSize = 11, Foreground = DimBrush, Visibility = twoLines ? Visibility.Visible : Visibility.Collapsed, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 130 };
+            var texts = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            texts.Children.Add(_weatherTemp);
+            texts.Children.Add(_weatherDesc);
+            var row = new StackPanel { Orientation = orientation, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
+            row.Children.Add(_weatherIcon);
+            row.Children.Add(texts);
+            _weatherHost = MakeHoverHost(row, "Weather", null);
+            _weatherHost.MouseLeftButtonUp += (s, e) => { ToggleFlyout(_weatherHost, () => new WeatherFlyout(_manager.Engine, _weather)); e.Handled = true; };
+            _weatherHost.Padding = Vertical ? new Thickness(2, 6, 2, 6) : new Thickness(10, 0, 12, 0);
+            _weatherHost.Margin = Vertical ? new Thickness(0, 2, 0, 2) : new Thickness(4, 0, 4, 0);
+            DockPanel.SetDock(_weatherHost, lead);
+            dock.Children.Insert(0, _weatherHost);
+            _weatherTimer.Tick += async (s, e) => await RefreshWeather();
+            _weatherTimer.Start();
+            _ = RefreshWeather();
+        }
+
+        async Task RefreshWeather()
+        {
+            if (_weatherTemp == null) return;
+            bool twoLines = _weatherDesc.Visibility == Visibility.Visible;
+            try
+            {
+                var r = await WeatherService.GetAsync(_s.WeatherCity, Units.Fahrenheit);
+                _weather = r;
+                if (r == null)
+                {
+                    _weatherIcon.Text = "☁";
+                    _weatherTemp.Text = Vertical ? "?" : "Weather";
+                    _weatherDesc.Text = string.IsNullOrWhiteSpace(_s.WeatherCity) ? "Set city" : "City not found";
+                    _weatherHost.ToolTip = string.IsNullOrWhiteSpace(_s.WeatherCity) ? "Weather: click to set your city" : $"Couldn't find \"{_s.WeatherCity}\"";
+                    return;
+                }
+                var (desc, glyph) = r.Now;
+                _weatherIcon.Text = glyph;
+                _weatherTemp.Text = Vertical || twoLines ? $"{r.Temp:0}°" : $"{r.Temp:0}°  {desc}";
+                _weatherDesc.Text = desc;
+                _weatherHost.ToolTip = $"{r.Place}: {desc}, {r.Temp:0}{r.Unit} (feels {r.Feels:0}°)";
+            }
+            catch
+            {
+                _weatherTemp.Text = Vertical ? "–" : "Weather";
+                _weatherDesc.Text = "Offline";
+                _weatherHost.ToolTip = "Weather: no connection";
+            }
+        }
+
         void BuildExtras(DockPanel dock, Dock lead, Dock tail, Orientation orientation)
         {
+            if (_s.ShowWeather) BuildWeather(dock, lead, orientation);
             if (_s.ShowDesktops)
             {
                 _desktops = new StackPanel { Orientation = orientation, Margin = Vertical ? new Thickness(0, 4, 0, 4) : new Thickness(4, 0, 4, 0) };
@@ -1668,6 +1735,7 @@ namespace MonitorDeck.UI
         {
             if (_slideTick != null) { CompositionTarget.Rendering -= _slideTick; _slideTick = null; }
             _extrasTimer.Stop();
+            _weatherTimer.Stop();
             _flyout?.Close();
             _clockTimer.Stop();
             _autoHideTimer.Stop();

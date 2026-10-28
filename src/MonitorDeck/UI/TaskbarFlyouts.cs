@@ -25,6 +25,99 @@ namespace MonitorDeck.UI
         }
     }
 
+    /// <summary>Current weather and the next few days (opens from the taskbar's weather button).</summary>
+    public sealed class WeatherFlyout : GlassPanel
+    {
+        static readonly FontFamily Symbols = new FontFamily("Segoe UI Symbol");
+        readonly Engine _engine;
+        readonly StackPanel _root = new StackPanel { Width = 340, Margin = new Thickness(20, 16, 20, 14) };
+
+        public WeatherFlyout(Engine engine, WeatherReport report)
+        {
+            _engine = engine;
+            Title = "MonitorDeck weather";
+            Content = _root;
+            Show(report);
+            Loaded += async (s, e) =>
+            {
+                // Freshen up in the background (the bar may be showing something a few minutes old).
+                try
+                {
+                    var fresh = await WeatherService.GetAsync(engine.Settings.Taskbar.WeatherCity, Units.Fahrenheit, force: true);
+                    if (fresh != null) Show(fresh);
+                }
+                catch { }
+            };
+        }
+
+        void Show(WeatherReport r)
+        {
+            _root.Children.Clear();
+            if (r == null)
+            {
+                _root.Children.Add(Label("Weather", 15, null, FontWeights.SemiBold));
+                var msg = Label(string.IsNullOrWhiteSpace(_engine.Settings.Taskbar.WeatherCity)
+                    ? "Set your city in MonitorDeck settings (Taskbars › Weather), or allow apps to use your location in Windows Settings › Privacy › Location."
+                    : $"Couldn't find \"{_engine.Settings.Taskbar.WeatherCity}\". Check the city name in Taskbars settings.", 12.5, AppTheme.Dim);
+                msg.TextWrapping = TextWrapping.Wrap;
+                msg.Margin = new Thickness(0, 8, 0, 8);
+                _root.Children.Add(msg);
+                _root.Children.Add(SettingsLink());
+                return;
+            }
+            var (desc, glyph) = r.Now;
+            var place = Label(r.Place.ToUpperInvariant(), 11, AppTheme.Dim, FontWeights.SemiBold);
+            _root.Children.Add(place);
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 0) };
+            var icon = Label(glyph, 40, AppTheme.Accent);
+            icon.FontFamily = Symbols;
+            icon.VerticalAlignment = VerticalAlignment.Center;
+            row.Children.Add(icon);
+            var temp = Label($"{r.Temp:0}{r.Unit}", 42, null, FontWeights.Light);
+            temp.Margin = new Thickness(12, 0, 0, 0);
+            row.Children.Add(temp);
+            _root.Children.Add(row);
+            _root.Children.Add(Label(desc, 15, null, FontWeights.SemiBold));
+            var extra = Label($"Feels {r.Feels:0}°  ·  Humidity {r.Humidity:0}%  ·  Wind {r.Wind:0} {r.WindUnit}", 12, AppTheme.Dim);
+            extra.Margin = new Thickness(0, 2, 0, 12);
+            _root.Children.Add(extra);
+
+            var days = new UniformGrid { Columns = Math.Max(1, Math.Min(4, r.Days.Count - 1)) };
+            foreach (var d in r.Days.Skip(1).Take(4))
+            {
+                var col = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+                var name = Label(d.Day.ToString("ddd", CultureInfo.CurrentCulture), 11.5, AppTheme.Dim, FontWeights.SemiBold);
+                name.HorizontalAlignment = HorizontalAlignment.Center;
+                col.Children.Add(name);
+                var g = Label(WeatherService.Describe(d.Code, true).Glyph, 22, AppTheme.Accent);
+                g.FontFamily = Symbols;
+                g.HorizontalAlignment = HorizontalAlignment.Center;
+                g.Margin = new Thickness(0, 2, 0, 2);
+                col.Children.Add(g);
+                var hl = Label($"{d.Max:0}° / {d.Min:0}°", 12);
+                hl.HorizontalAlignment = HorizontalAlignment.Center;
+                col.Children.Add(hl);
+                days.Children.Add(col);
+            }
+            _root.Children.Add(days);
+            var foot = new DockPanel { Margin = new Thickness(0, 12, 0, 0) };
+            var link = SettingsLink();
+            DockPanel.SetDock(link, Dock.Right);
+            foot.Children.Add(link);
+            var when = Label("Updated " + Units.Time(r.Fetched) + "  ·  Open-Meteo", 11, AppTheme.Dim);
+            when.VerticalAlignment = VerticalAlignment.Center;
+            foot.Children.Add(when);
+            _root.Children.Add(foot);
+        }
+
+        FrameworkElement SettingsLink()
+        {
+            var t = Tile(Label("Change city", 12, AppTheme.Accent), () => { CloseAnimated(); _engine.ShowSettings("PageTaskbars"); }, new Thickness(8, 4, 8, 4));
+            t.HorizontalAlignment = HorizontalAlignment.Left;
+            return t;
+        }
+    }
+
     /// <summary>Calendar and world clocks (opens from the taskbar clock).</summary>
     public sealed class ClockFlyout : GlassPanel
     {

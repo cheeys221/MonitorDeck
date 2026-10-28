@@ -661,6 +661,12 @@
                                 <CheckBox Content="Brightness button (sliders for each monitor, scroll to change)" IsChecked="{Binding Taskbar.ShowBrightness}"/>
                                 <CheckBox Content="Resolution button (resolution, refresh rate and orientation)" IsChecked="{Binding Taskbar.ShowResolution}"/>
                                 <CheckBox Content="Quick settings button (Wi-Fi, Bluetooth, dark mode, night light, focus, power plan)" IsChecked="{Binding Taskbar.ShowQuickToggles}"/>
+                                <CheckBox Content="Weather on the left (temperature and conditions; click for the forecast)" IsChecked="{Binding Taskbar.ShowWeather}"/>
+                                <StackPanel Orientation="Horizontal" Margin="28,4,0,6">
+                                    <TextBlock Text="City" VerticalAlignment="Center" Width="60"/>
+                                    <TextBox Width="220" Text="{Binding Taskbar.WeatherCity, UpdateSourceTrigger=LostFocus}"/>
+                                    <TextBlock Style="{StaticResource Sub}" Margin="10,0,0,0" VerticalAlignment="Center" Text="Empty = your Windows location (if apps may use it). From Open-Meteo; follows °C/°F."/>
+                                </StackPanel>
                                 <TextBlock Style="{StaticResource Sub}" Margin="0,6,0,0" Text="Tip: click the speaker icon on the taskbar for the sound panel: switch speakers and headphones, set each app's volume and mute the mic."/>
                                 <CheckBox Content="Show recent files on each app's right-click menu" IsChecked="{Binding Taskbar.JumpLists}"/>
                                 <CheckBox Content="Only show windows on the current virtual desktop" IsChecked="{Binding Taskbar.OnlyCurrentDesktop}"/>

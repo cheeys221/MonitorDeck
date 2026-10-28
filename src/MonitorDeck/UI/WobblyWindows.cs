@@ -263,19 +263,46 @@ namespace MonitorDeck.UI
 
         // ---------------- making the real window invisible (and back) ----------------
 
-        sealed class HiddenState { public bool WasLayered; public uint Key; public byte Alpha; public uint Flags; }
+        /// <summary>
+        /// How a window was hidden for a drag, so it can be put back exactly.
+        /// Classic windows (drawn through Windows' redirection surface) are made fully see-through, which also hides
+        /// any background Windows draws behind them. Modern ones (Discord, Chrome, Windows' own apps...) can't be made
+        /// see-through from outside, so they get an empty "window region" (the shape Windows draws them in) instead.
+        /// </summary>
+        sealed class HiddenState
+        {
+            public bool ByRegion;
+            public bool WasLayered;
+            public uint Key, Flags;
+            public byte Alpha = 255;
+            public string Note(IntPtr h) => ByRegion ? $"{h.ToInt64()} R" : $"{h.ToInt64()} L {(WasLayered ? 1 : 0)} {Key} {Alpha} {Flags}";
+        }
 
         const long WS_EX_NOREDIRECTIONBITMAP = 0x00200000;
         const uint LWA_ALPHA = 0x2;
 
-        /// <summary>Only windows that draw through the normal redirection surface can be made see-through safely.</summary>
-        static bool CanHide(IntPtr h)
+        [DllImport("user32.dll")] static extern int SetWindowRgn(IntPtr hwnd, IntPtr region, bool redraw);
+        [DllImport("user32.dll")] static extern int GetWindowRgn(IntPtr hwnd, IntPtr region);
+        [DllImport("gdi32.dll")] static extern IntPtr CreateRectRgn(int l, int t, int r, int b);
+        [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr o);
+
+        static bool HasOwnRegion(IntPtr h)
+        {
+            var probe = CreateRectRgn(0, 0, 0, 0);
+            try { return GetWindowRgn(h, probe) != 0; } // 0 = ERROR: the window has no region of its own
+            finally { DeleteObject(probe); }
+        }
+
+        static bool Classic(IntPtr h)
         {
             long ex = Win32.GetExStyle(h);
             if ((ex & WS_EX_NOREDIRECTIONBITMAP) != 0) return false;
-            if ((ex & Win32.WS_EX_LAYERED) != 0 && !Win32.GetLayeredWindowAttributes(h, out _, out _, out _)) return false; // draws its own transparency
-            return true;
+            // A window that manages its own transparency (UpdateLayeredWindow) can't be faded from outside.
+            return (ex & Win32.WS_EX_LAYERED) == 0 || Win32.GetLayeredWindowAttributes(h, out _, out _, out _);
         }
+
+        /// <summary>Whether a window can be hidden for the drag at all.</summary>
+        static bool CanHide(IntPtr h) => Classic(h) || !HasOwnRegion(h);
 
         readonly Dictionary<IntPtr, HiddenState> _hiddenWindows = new Dictionary<IntPtr, HiddenState>();
 
@@ -283,27 +310,37 @@ namespace MonitorDeck.UI
         {
             try
             {
-                long ex = Win32.GetExStyle(h);
-                var state = new HiddenState { WasLayered = (ex & Win32.WS_EX_LAYERED) != 0, Alpha = 255 };
-                if (state.WasLayered)
+                HiddenState state = Classic(h) ? HideClassic(h) : null;
+                if (state == null && !HasOwnRegion(h))
                 {
-                    if (!Win32.GetLayeredWindowAttributes(h, out state.Key, out state.Alpha, out state.Flags)) return null;
+                    var empty = CreateRectRgn(0, 0, 0, 0); // Windows owns the region once it's set
+                    if (SetWindowRgn(h, empty, true) != 0) state = new HiddenState { ByRegion = true };
+                    else DeleteObject(empty); // not allowed (e.g. an admin app)
                 }
-                else
-                {
-                    Win32.SetExStyle(h, ex | Win32.WS_EX_LAYERED);
-                    if ((Win32.GetExStyle(h) & Win32.WS_EX_LAYERED) == 0) return null; // not allowed (e.g. an admin app)
-                }
-                if (!Win32.SetLayeredWindowAttributes(h, 0, 0, LWA_ALPHA))
-                {
-                    if (!state.WasLayered) Win32.SetExStyle(h, Win32.GetExStyle(h) & ~Win32.WS_EX_LAYERED);
-                    return null;
-                }
+                if (state == null) return null;
                 lock (_lock) _hiddenWindows[h] = state;
                 SaveHiddenNote();
                 return state;
             }
             catch { return null; }
+        }
+
+        static HiddenState HideClassic(IntPtr h)
+        {
+            long ex = Win32.GetExStyle(h);
+            var state = new HiddenState { WasLayered = (ex & Win32.WS_EX_LAYERED) != 0 };
+            if (state.WasLayered)
+            {
+                if (!Win32.GetLayeredWindowAttributes(h, out state.Key, out state.Alpha, out state.Flags)) return null;
+            }
+            else
+            {
+                Win32.SetExStyle(h, ex | Win32.WS_EX_LAYERED);
+                if ((Win32.GetExStyle(h) & Win32.WS_EX_LAYERED) == 0) return null; // not allowed (e.g. an admin app)
+            }
+            if (Win32.SetLayeredWindowAttributes(h, 0, 0, LWA_ALPHA)) return state;
+            if (!state.WasLayered) Win32.SetExStyle(h, Win32.GetExStyle(h) & ~Win32.WS_EX_LAYERED);
+            return null;
         }
 
         void ShowWindowAgain(IntPtr h, HiddenState state)
@@ -312,7 +349,8 @@ namespace MonitorDeck.UI
             {
                 if (state != null && Win32.IsWindow(h))
                 {
-                    if (state.WasLayered) Win32.SetLayeredWindowAttributes(h, state.Key, state.Alpha, state.Flags);
+                    if (state.ByRegion) SetWindowRgn(h, IntPtr.Zero, true);
+                    else if (state.WasLayered) Win32.SetLayeredWindowAttributes(h, state.Key, state.Alpha, state.Flags);
                     else
                     {
                         Win32.SetLayeredWindowAttributes(h, 0, 255, LWA_ALPHA);
@@ -333,14 +371,14 @@ namespace MonitorDeck.UI
             try
             {
                 List<string> lines;
-                lock (_lock) lines = _hiddenWindows.Select(p => $"{p.Key.ToInt64()} {(p.Value.WasLayered ? 1 : 0)} {p.Value.Key} {p.Value.Alpha} {p.Value.Flags}").ToList();
+                lock (_lock) lines = _hiddenWindows.Select(p => p.Value.Note(p.Key)).ToList();
                 if (lines.Count == 0) { if (System.IO.File.Exists(HiddenNoteFile)) System.IO.File.Delete(HiddenNoteFile); }
                 else System.IO.File.WriteAllLines(HiddenNoteFile, lines);
             }
             catch { }
         }
 
-        /// <summary>Shows any window MonitorDeck made invisible during a drag and couldn't show again (it stopped mid-drag).</summary>
+        /// <summary>Shows any window MonitorDeck hid during a drag and couldn't show again (it stopped mid-drag).</summary>
         void ShowLeftoverHiddenWindows()
         {
             try
@@ -349,10 +387,17 @@ namespace MonitorDeck.UI
                 foreach (var line in System.IO.File.ReadAllLines(HiddenNoteFile))
                 {
                     var p = line.Split(' ');
-                    if (p.Length < 5 || !long.TryParse(p[0], out var hv)) continue;
+                    if (p.Length < 2 || !long.TryParse(p[0], out var hv)) continue;
                     var h = new IntPtr(hv);
                     lock (_lock) if (_hiddenWindows.ContainsKey(h)) continue;
-                    var state = new HiddenState { WasLayered = p[1] == "1", Key = uint.Parse(p[2]), Alpha = byte.Parse(p[3]), Flags = uint.Parse(p[4]) };
+                    HiddenState state;
+                    if (p[1] == "R") state = new HiddenState { ByRegion = true };
+                    else
+                    {
+                        int o = p[1] == "L" ? 2 : 1; // older notes (0.6.2) have no "L"
+                        if (p.Length < o + 4) continue;
+                        state = new HiddenState { WasLayered = p[o] == "1", Key = uint.Parse(p[o + 1]), Alpha = byte.Parse(p[o + 2]), Flags = uint.Parse(p[o + 3]) };
+                    }
                     ShowWindowAgain(h, state);
                 }
             }

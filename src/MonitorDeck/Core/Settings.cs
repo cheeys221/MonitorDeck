@@ -12,7 +12,7 @@ namespace MonitorDeck.Core
 {
     public sealed class AppSettings
     {
-        public int Version { get; set; } = 4;
+        public int Version { get; set; } = 5;
         public bool StartWithWindows { get; set; }
         /// <summary>"Normal", "Above normal" or "High" (see <see cref="StartupManager.ApplyPriority"/>).</summary>
         public string Priority { get; set; } = "Normal";
@@ -287,6 +287,10 @@ namespace MonitorDeck.Core
         public bool ShowBrightness { get; set; }
         public bool ShowResolution { get; set; }
         public bool ShowQuickToggles { get; set; } = true;
+        /// <summary>Weather (icon, temperature, conditions) at the far left of the bar.</summary>
+        public bool ShowWeather { get; set; }
+        /// <summary>City for the weather; empty = Windows' location (if apps may use it).</summary>
+        public string WeatherCity { get; set; } = "";
         /// <summary>Recent files for each app on its right-click menu.</summary>
         public bool JumpLists { get; set; } = true;
         /// <summary>Only show windows on the current virtual desktop.</summary>
@@ -483,6 +487,13 @@ namespace MonitorDeck.Core
             {
                 s.Taskbar.WindowsOn = "All taskbars";
                 s.Version = 4;
+            }
+
+            // Version 5 added the weather on the taskbar (switched on when upgrading, since it was asked for).
+            if (s.Version < 5)
+            {
+                s.Taskbar.ShowWeather = true;
+                s.Version = 5;
             }
 
             // Migrate older settings files.
