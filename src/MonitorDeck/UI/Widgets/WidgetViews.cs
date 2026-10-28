@@ -60,6 +60,7 @@ namespace MonitorDeck.UI.Widgets
                 WidgetConfig.Timer => new TimerView(),
                 WidgetConfig.WorldClock => new WorldClockView(),
                 WidgetConfig.FolderBox => new FolderBoxView(),
+                WidgetConfig.StatusBoard => new StatusBoardView(),
                 _ => c.Style == "Analog" ? new AnalogClockView() : new ClockView(),
             };
             v.C = c;
@@ -1032,5 +1033,176 @@ namespace MonitorDeck.UI.Widgets
         }
 
         public override void Tick(SystemStats s, DateTime now) => _text.Text = s.Expand(C.Text);
+    }
+
+    // ======================= Status board =======================
+
+    /// <summary>
+    /// Shows the health of anything you can check with a script: a server, a website, a backup. The script (from
+    /// your scripts folder) prints JSON like
+    /// {"title":"My server","status":"ok","summary":"All good","link":"http://...",
+    ///  "rows":[{"label":"Web","value":"Running","status":"ok"}],
+    ///  "bars":[{"label":"Disk","value":0.42,"text":"42 GB of 100 GB"}],
+    ///  "note":"Checked 12:01"}
+    /// status is ok, warn or error. Anything that isn't JSON is shown as plain text.
+    /// </summary>
+    sealed class StatusBoardView : WidgetView
+    {
+        static readonly Color Ok = Color.FromRgb(0x3D, 0xDC, 0x84), Warn = Color.FromRgb(0xF5, 0xB9, 0x47), Bad = Color.FromRgb(0xFF, 0x5A, 0x5A), Unknown = Color.FromRgb(0x8A, 0x8F, 0x9C);
+        readonly StackPanel _stack = new StackPanel { MinWidth = 250 };
+        string _lastOutput, _link;
+
+        protected override void Build()
+        {
+            Root = _stack;
+            Render("");
+            // The first real render doesn't know the width yet; redo it once laid out so the bars line up.
+            _stack.SizeChanged += (s, e) => { if (Math.Abs(e.NewSize.Width - _width) > 4 && _stack.Children.Count > 3) Render(_lastOutput ?? ""); };
+            _stack.MouseLeftButtonDown += (s, e) => { if (e.ClickCount == 2 && !string.IsNullOrEmpty(_link)) { OpenLink(); e.Handled = true; } };
+        }
+
+        public override void Tick(SystemStats s, DateTime now)
+        {
+            var output = Scripts.Output(C.Text ?? "");
+            if (output == _lastOutput) return;
+            _lastOutput = output;
+            Render(output);
+        }
+
+        public override void AddMenuItems(ContextMenu menu)
+        {
+            menu.Items.Add(Menus.Item("Check now", "", () => { Scripts.Refresh(C.Text ?? ""); _lastOutput = null; }));
+            if (!string.IsNullOrEmpty(_link)) menu.Items.Add(Menus.Item("Open " + _link, "", OpenLink));
+        }
+
+        void OpenLink()
+        {
+            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(_link) { UseShellExecute = true }); } catch { }
+        }
+
+        static Color StatusColor(string s) => (s ?? "").Trim().ToLowerInvariant() switch
+        {
+            "ok" or "good" or "up" or "green" => Ok,
+            "warn" or "warning" or "yellow" => Warn,
+            "error" or "bad" or "down" or "red" or "fail" or "failed" => Bad,
+            _ => Unknown,
+        };
+
+        Ellipse Dot(string status, double size) => new Ellipse
+        {
+            Width = size, Height = size, Fill = Frozen(StatusColor(status)), VerticalAlignment = VerticalAlignment.Center,
+            Effect = new System.Windows.Media.Effects.DropShadowEffect { Color = StatusColor(status), BlurRadius = size, ShadowDepth = 0, Opacity = 0.7 },
+        };
+
+        static string Str(System.Text.Json.JsonElement e, string name) =>
+            e.ValueKind == System.Text.Json.JsonValueKind.Object && e.TryGetProperty(name, out var v)
+                ? v.ValueKind == System.Text.Json.JsonValueKind.String ? v.GetString() : v.ValueKind is System.Text.Json.JsonValueKind.Null or System.Text.Json.JsonValueKind.Undefined ? null : v.ToString()
+                : null;
+
+        double _width;
+
+        void Render(string output)
+        {
+            // Bars span the widget: use the width the rows needed last time.
+            if (_stack.ActualWidth > 0) _width = _stack.ActualWidth;
+            _stack.Children.Clear();
+            var ui = new FontFamily("Segoe UI");
+            System.Text.Json.JsonDocument doc = null;
+            try { if (output.TrimStart().StartsWith("{")) doc = System.Text.Json.JsonDocument.Parse(output); } catch { }
+            try
+            {
+                if (doc == null)
+                {
+                    _link = null;
+                    _stack.Children.Add(Caption(string.IsNullOrWhiteSpace(C.Title) ? (C.Text ?? "Status") : C.Title));
+                    var msg = string.IsNullOrWhiteSpace(output) || output == "…" ? "Checking…" : output;
+                    var t = Text(msg, 13, Dim, null, ui);
+                    t.TextWrapping = TextWrapping.Wrap;
+                    t.MaxWidth = 320;
+                    t.Margin = new Thickness(0, 6, 0, 0);
+                    _stack.Children.Add(t);
+                    return;
+                }
+                var root = doc.RootElement;
+                _link = Str(root, "link");
+
+                // Header: status light, title, summary.
+                var head = new DockPanel();
+                var light = Dot(Str(root, "status"), 12);
+                light.Margin = new Thickness(0, 0, 10, 0);
+                DockPanel.SetDock(light, Dock.Left);
+                head.Children.Add(light);
+                var titles = new StackPanel();
+                titles.Children.Add(Text(!string.IsNullOrWhiteSpace(C.Title) ? C.Title : Str(root, "title") ?? "Status", 17, null, FontWeights.SemiBold));
+                var summary = Str(root, "summary");
+                if (!string.IsNullOrEmpty(summary))
+                {
+                    var st = Text(summary, 12, Frozen(StatusColor(Str(root, "status")) == Unknown ? ((SolidColorBrush)Dim).Color : StatusColor(Str(root, "status"))), FontWeights.SemiBold, ui);
+                    st.TextWrapping = TextWrapping.Wrap;
+                    st.MaxWidth = 300;
+                    titles.Children.Add(st);
+                }
+                head.Children.Add(titles);
+                _stack.Children.Add(head);
+
+                // Rows: dot, label, value.
+                if (root.TryGetProperty("rows", out var rows) && rows.ValueKind == System.Text.Json.JsonValueKind.Array && rows.GetArrayLength() > 0)
+                {
+                    var list = new StackPanel { Margin = new Thickness(0, 10, 0, 0) };
+                    foreach (var r in rows.EnumerateArray())
+                    {
+                        var row = new DockPanel { Margin = new Thickness(0, 3, 0, 3) };
+                        var dot = Dot(Str(r, "status"), 7);
+                        dot.Margin = new Thickness(2, 0, 9, 0);
+                        DockPanel.SetDock(dot, Dock.Left);
+                        row.Children.Add(dot);
+                        var value = Text(Str(r, "value") ?? "", 12, Dim, null, ui);
+                        value.Margin = new Thickness(14, 0, 0, 0);
+                        DockPanel.SetDock(value, Dock.Right);
+                        row.Children.Add(value);
+                        var label = Text(Str(r, "label") ?? "", 12.5, null, null, ui);
+                        label.TextTrimming = TextTrimming.CharacterEllipsis;
+                        row.Children.Add(label);
+                        list.Children.Add(row);
+                    }
+                    _stack.Children.Add(list);
+                }
+
+                // Bars: label + text on top, bar below.
+                if (root.TryGetProperty("bars", out var bars) && bars.ValueKind == System.Text.Json.JsonValueKind.Array)
+                {
+                    foreach (var b in bars.EnumerateArray())
+                    {
+                        var item = new StackPanel { Margin = new Thickness(0, 9, 0, 0) };
+                        var top = new DockPanel();
+                        var right = Text(Str(b, "text") ?? "", 11.5, Dim, null, ui);
+                        DockPanel.SetDock(right, Dock.Right);
+                        top.Children.Add(right);
+                        top.Children.Add(Text(Str(b, "label") ?? "", 12.5, null, FontWeights.SemiBold, ui));
+                        item.Children.Add(top);
+                        var bar = Bar(Math.Max(250, _width), 6);
+                        bar.Track.Margin = new Thickness(0, 5, 0, 0);
+                        double.TryParse(Str(b, "value"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var frac);
+                        var bs = Str(b, "status");
+                        if (bs != null) bar.Fill.Background = Frozen(StatusColor(bs));
+                        else if (frac > 0.9) bar.Fill.Background = Frozen(Bad);
+                        item.Children.Add(bar.Track);
+                        SetBar(bar, frac);
+                        _stack.Children.Add(item);
+                    }
+                }
+
+                var note = Str(root, "note");
+                if (!string.IsNullOrEmpty(note))
+                {
+                    var n = Text(note, 10.5, Dim, null, ui);
+                    n.Margin = new Thickness(0, 10, 0, 0);
+                    n.TextWrapping = TextWrapping.Wrap;
+                    n.MaxWidth = 300;
+                    _stack.Children.Add(n);
+                }
+            }
+            finally { doc?.Dispose(); }
+        }
     }
 }

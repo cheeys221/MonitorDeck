@@ -781,7 +781,7 @@
                                     <ComboBox x:Name="NewWidgetType" Width="220" ItemsSource="{Binding WidgetTypes, RelativeSource={RelativeSource AncestorType=Window}}" SelectedIndex="0"/>
                                     <Button Content="Add widget" Style="{StaticResource AccentButton}" Margin="10,0,0,0" Click="WidgetAdd_Click"/>
                                 </StackPanel>
-                                <TextBlock Style="{StaticResource Sub}" Margin="0,10,0,0" Text="Included: clock, calendar, system monitor, storage, network speed, battery, sticky note, app launcher, countdown, photo frame, weather, media player, to-do list, clipboard history, temperatures &amp; GPU, news feed, timer &amp; stopwatch and world clock. Custom text widgets show anything you write, with live values filled in."/>
+                                <TextBlock Style="{StaticResource Sub}" Margin="0,10,0,0" Text="Included: clock, calendar, system monitor, storage, network speed, battery, sticky note, app launcher, countdown, photo frame, weather, media player, to-do list, clipboard history, temperatures &amp; GPU, news feed, timer &amp; stopwatch, world clock, folder box and status board (shows the health of a server or anything a script checks). Custom text widgets show anything you write, with live values filled in."/>
                             </StackPanel>
                         </Border>
 
@@ -871,7 +871,8 @@
                                     </StackPanel>
 
                                     <!-- Text: note, weather city, custom template -->
-                                    <StackPanel Visibility="{Binding Type, Converter={StaticResource TypeVis}, ConverterParameter=Sticky note|Custom text|Weather|News feed|Timer &amp; stopwatch}" Margin="0,4,0,10">
+                                    <StackPanel Visibility="{Binding Type, Converter={StaticResource TypeVis}, ConverterParameter=Sticky note|Custom text|Weather|News feed|Timer &amp; stopwatch|Status board}" Margin="0,4,0,10">
+                                        <TextBlock Text="Script that checks the status (name of a script in your scripts folder, see Tools)" Style="{StaticResource Label}" Visibility="{Binding Type, Converter={StaticResource TypeVis}, ConverterParameter=Status board}"/>
                                         <TextBlock Text="Note text" Style="{StaticResource Label}" Visibility="{Binding Type, Converter={StaticResource TypeVis}, ConverterParameter=Sticky note}"/>
                                         <TextBlock Text="Feed address (RSS or Atom)" Style="{StaticResource Label}" Visibility="{Binding Type, Converter={StaticResource TypeVis}, ConverterParameter=News feed}"/>
                                         <TextBlock Text="Timer length in minutes" Style="{StaticResource Label}" Visibility="{Binding Type, Converter={StaticResource TypeVis}, ConverterParameter=Timer &amp; stopwatch}"/>
@@ -885,6 +886,9 @@
                                         <TextBlock Style="{StaticResource Sub}" Margin="0,8,0,0" MaxWidth="560" HorizontalAlignment="Left"
                                                    Visibility="{Binding Type, Converter={StaticResource TypeVis}, ConverterParameter=Weather}"
                                                    Text="Weather comes from the free Open-Meteo service. Only the city name is sent to look it up."/>
+                                        <TextBlock Style="{StaticResource Sub}" Margin="0,8,0,0" MaxWidth="560" HorizontalAlignment="Left" TextWrapping="Wrap"
+                                                   Visibility="{Binding Type, Converter={StaticResource TypeVis}, ConverterParameter=Status board}"
+                                                   Text="The script prints JSON: title, status (ok / warn / error), summary, link, rows (label, value, status), bars (label, value 0–1, text) and note. It runs every 30 seconds. Double-click the widget to open the link; right-click › Check now to refresh. See &quot;Example - status board.ps1&quot; in your scripts folder."/>
                                     </StackPanel>
 
                                     <!-- Countdown -->

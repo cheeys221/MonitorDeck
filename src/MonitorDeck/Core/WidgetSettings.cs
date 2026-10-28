@@ -25,10 +25,10 @@ namespace MonitorDeck.Core
             Network = "Network speed", Battery = "Battery", Note = "Sticky note", Launcher = "App launcher",
             Countdown = "Countdown", Photo = "Photo frame", Weather = "Weather", Custom = "Custom text",
             Media = "Media player", Todo = "To-do list", Clipboard = "Clipboard history", Temps = "Temperatures & GPU",
-            News = "News feed", Timer = "Timer & stopwatch", WorldClock = "World clock", FolderBox = "Folder box";
+            News = "News feed", Timer = "Timer & stopwatch", WorldClock = "World clock", FolderBox = "Folder box", StatusBoard = "Status board";
 
         public static readonly string[] Types = { Clock, Calendar, SystemMonitor, Disks, Network, Battery, Note, Launcher, Countdown, Photo, Weather,
-            Media, Todo, Clipboard, Temps, News, Timer, WorldClock, FolderBox, Custom };
+            Media, Todo, Clipboard, Temps, News, Timer, WorldClock, FolderBox, StatusBoard, Custom };
         public static readonly string[] Layers = { "On the desktop", "Always on top" };
         public static readonly string[] ClockStyles = { "Digital", "Analog" };
         public static readonly string[] Alignments = { "Left", "Center", "Right" };
@@ -101,6 +101,7 @@ namespace MonitorDeck.Core
                 case Todo: w.Title = "To do"; w.Items.Add("Try MonitorDeck widgets"); break;
                 case News: w.Title = "News"; w.Text = "https://feeds.bbci.co.uk/news/rss.xml"; break;
                 case Timer: w.Text = "25"; break;
+                case StatusBoard: w.Text = "Example - status board"; Scripts.EnsureStatusExample(); break;
                 case FolderBox:
                     w.Title = "Box";
                     w.Path = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Box " + DateTime.Now.ToString("HHmmss"));

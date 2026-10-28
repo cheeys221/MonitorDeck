@@ -67,6 +67,7 @@ namespace MonitorDeck.Core
                 psi.UseShellExecute = false;
                 psi.CreateNoWindow = true;
                 psi.RedirectStandardOutput = capture;
+                if (capture) psi.StandardOutputEncoding = System.Text.Encoding.UTF8;
                 psi.WorkingDirectory = Path.GetDirectoryName(file);
             }
             return psi;
@@ -80,6 +81,38 @@ namespace MonitorDeck.Core
             if (file == null) { Log.Info("No script named " + name); return; }
             try { Process.Start(StartInfo(file, false)); }
             catch (Exception ex) { Log.Error(ex, "Script " + name); }
+        }
+
+        /// <summary>Makes the next <see cref="Output"/> call run the script again right away.</summary>
+        public static void Refresh(string name)
+        {
+            if (Outputs.TryGetValue(name, out var cached)) Outputs[name] = (DateTime.MinValue, cached.Text);
+        }
+
+        /// <summary>Writes the example script a new Status board widget starts with, if it isn't there.</summary>
+        public static void EnsureStatusExample()
+        {
+            try
+            {
+                var file = Path.Combine(Folder, "Example - status board.ps1");
+                if (File.Exists(file)) return;
+                File.WriteAllText(file,
+                    "# A Status board widget shows what a script like this prints (JSON). Copy it and check anything you like:\r\n" +
+                    "# a server, a website, a backup. status can be ok, warn or error. The widget re-runs the script every 30 seconds.\r\n" +
+                    "[Console]::OutputEncoding = [Text.Encoding]::UTF8\r\n" +
+                    "$online = Test-Connection 1.1.1.1 -Count 1 -Quiet\r\n" +
+                    "$c = Get-PSDrive C\r\n" +
+                    "$used = $c.Used / ($c.Used + $c.Free)\r\n" +
+                    "@{\r\n" +
+                    "  title = 'This PC'\r\n" +
+                    "  status = $(if ($online) { 'ok' } else { 'error' })\r\n" +
+                    "  summary = $(if ($online) { 'Online' } else { 'No internet' })\r\n" +
+                    "  rows = @(@{ label = 'Internet'; value = $(if ($online) { 'Connected' } else { 'Offline' }); status = $(if ($online) { 'ok' } else { 'error' }) })\r\n" +
+                    "  bars = @(@{ label = 'Disk C:'; value = [math]::Round($used, 3); text = ('{0:N0} GB free' -f ($c.Free / 1GB)) })\r\n" +
+                    "  note = 'Checked ' + (Get-Date -Format t)\r\n" +
+                    "} | ConvertTo-Json -Depth 5 -Compress\r\n");
+            }
+            catch (Exception ex) { Log.Error(ex, "Status board example"); }
         }
 
         /// <summary>A script's latest output for widgets (re-run in the background at most every 30 seconds).</summary>

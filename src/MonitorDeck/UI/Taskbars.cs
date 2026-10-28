@@ -311,6 +311,37 @@ namespace MonitorDeck.UI
             return added;
         }
 
+        /// <summary>Saves the pinned icons in the order they were dragged into (on every bar).</summary>
+        public void ReorderPins(List<string> order)
+        {
+            var pins = _settings.PinnedApps;
+            int at = 0;
+            foreach (var path in order)
+            {
+                int i = -1;
+                for (int k = at; k < pins.Count; k++) if (string.Equals(pins[k], path, StringComparison.OrdinalIgnoreCase)) { i = k; break; }
+                if (i < 0) continue;
+                if (i != at) pins.Move(i, at);
+                at++;
+            }
+            _engine.Save();
+            foreach (var b in _bars) b.RebuildPinned();
+            RefreshNow();
+        }
+
+        /// <summary>Puts open windows in the order they were dragged into. Lasts until MonitorDeck restarts, like Windows.</summary>
+        public void ReorderWindows(List<IntPtr> visualOrder)
+        {
+            var moved = new HashSet<IntPtr>(visualOrder);
+            // Windows on other bars keep their spots relative to each other; the dragged bar's windows take the new order.
+            var queue = new Queue<IntPtr>(visualOrder);
+            for (int i = 0; i < _order.Count; i++)
+                if (moved.Contains(_order[i]) && queue.Count > 0) _order[i] = queue.Dequeue();
+            RefreshNow();
+        }
+
+        public void RefreshAll() => RefreshNow();
+
         public void Unpin(string path)
         {
             var match = _settings.PinnedApps.FirstOrDefault(p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase));
@@ -1596,6 +1627,7 @@ namespace MonitorDeck.UI
 
         public void RebuildPinned()
         {
+            if (_dragging) { _refreshWaiting = true; return; } // redraw once the drag is done
             _pinned.Children.Clear();
             _pinnedState.Clear();
             foreach (var path in _s.PinnedApps.ToList()) _pinned.Children.Add(MakePinned(path));
@@ -1666,7 +1698,149 @@ namespace MonitorDeck.UI
                 OpenMenu(menu, host);
                 e.Handled = true;
             };
+            EnableReorder(host, _pinned);
             return host;
+        }
+
+        // ---------------- hold and drag to reorder ----------------
+
+        static readonly System.Runtime.CompilerServices.ConditionalWeakTable<FrameworkElement, TranslateTransform> Shifts = new();
+        FrameworkElement _dragEl;
+        StackPanel _dragPanel;
+        Point _pressPt;
+        bool _dragging, _refreshWaiting;
+        int _dragFrom;
+        double _grab;
+
+        /// <summary>Lets an icon be held and dragged along the bar to a new spot.</summary>
+        void EnableReorder(FrameworkElement el, StackPanel panel)
+        {
+            el.PreviewMouseLeftButtonDown += (s, e) => { _dragEl = el; _dragPanel = panel; _pressPt = e.GetPosition(panel); _dragging = false; };
+            el.PreviewMouseMove += (s, e) =>
+            {
+                if (_dragEl != el || e.LeftButton != MouseButtonState.Pressed) return;
+                var p = e.GetPosition(panel);
+                if (!_dragging)
+                {
+                    if (Math.Abs(Along(p) - Along(_pressPt)) < 8 && Math.Abs(Across(p) - Across(_pressPt)) < 8) return;
+                    BeginDrag(el, panel);
+                }
+                DragTo(p);
+                e.Handled = true;
+            };
+            el.PreviewMouseLeftButtonUp += (s, e) =>
+            {
+                if (_dragEl != el) return;
+                if (_dragging) { EndDrag(); e.Handled = true; } // a drag is never also a click
+                else _dragEl = null;
+            };
+            el.LostMouseCapture += (s, e) => { if (_dragEl == el && _dragging) EndDrag(); };
+        }
+
+        double Along(Point p) => Vertical ? p.Y : p.X;
+        double Across(Point p) => Vertical ? p.X : p.Y;
+        double Along(Vector v) => Vertical ? v.Y : v.X;
+        double SizeOf(FrameworkElement e) => Vertical ? e.ActualHeight + e.Margin.Top + e.Margin.Bottom : e.ActualWidth + e.Margin.Left + e.Margin.Right;
+        double PosOf(FrameworkElement e) => Along(VisualTreeHelper.GetOffset(e)) - (Vertical ? e.Margin.Top : e.Margin.Left);
+
+        /// <summary>A translate transform added next to whatever transform the icon already has (hover squish, entrance).</summary>
+        TranslateTransform ShiftOf(FrameworkElement e)
+        {
+            if (Shifts.TryGetValue(e, out var tt)) return tt;
+            tt = new TranslateTransform();
+            var group = new TransformGroup();
+            if (e.RenderTransform != null && e.RenderTransform != Transform.Identity) group.Children.Add(e.RenderTransform);
+            group.Children.Add(tt);
+            e.RenderTransform = group;
+            Shifts.Add(e, tt);
+            return tt;
+        }
+
+        void SetShift(FrameworkElement e, double value, double fromMs = 0)
+        {
+            var tt = ShiftOf(e);
+            var prop = Vertical ? TranslateTransform.YProperty : TranslateTransform.XProperty;
+            if (fromMs > 0 && Anim) tt.BeginAnimation(prop, new DoubleAnimation(value, 0, TimeSpan.FromMilliseconds(fromMs)) { EasingFunction = EaseOut });
+            else { tt.BeginAnimation(prop, null); tt.SetValue(prop, value); }
+        }
+
+        void BeginDrag(FrameworkElement el, StackPanel panel)
+        {
+            _dragging = true;
+            _dragFrom = panel.Children.IndexOf(el);
+            _manager.ClosePreview();
+            _manager.HoverLeave();
+            _grab = Along(_pressPt) - PosOf(el);
+            Panel.SetZIndex(el, 100);
+            el.CaptureMouse();
+            // Lift it a little so it's clear what's moving.
+            var scale = (el.RenderTransform as TransformGroup)?.Children.OfType<ScaleTransform>().FirstOrDefault() ?? el.RenderTransform as ScaleTransform;
+            ShiftOf(el);
+            if (scale != null) AnimateScale(scale, 1.12, 120, EaseOut);
+            el.Opacity = 0.92;
+        }
+
+        void DragTo(Point p)
+        {
+            var el = _dragEl;
+            var kids = _dragPanel.Children;
+            // Keep it inside its own group of icons.
+            double first = kids.Count > 0 ? PosOf((FrameworkElement)kids[0]) : 0;
+            double last = kids.Count > 0 ? PosOf((FrameworkElement)kids[kids.Count - 1]) : 0;
+            double want = Math.Clamp(Along(p) - _grab, first, last);
+            SetShift(el, want - PosOf(el));
+
+            // Slide past a neighbor once the dragged icon's middle crosses the neighbor's middle.
+            double mid = want + SizeOf(el) / 2;
+            int i = kids.IndexOf(el);
+            if (i > 0 && kids[i - 1] is FrameworkElement prev && mid < PosOf(prev) + SizeOf(prev) / 2) MoveNeighbor(prev, i - 1, i);
+            else if (i < kids.Count - 1 && kids[i + 1] is FrameworkElement next && mid > PosOf(next) + SizeOf(next) / 2) MoveNeighbor(next, i + 1, i);
+            else return;
+            // The dragged icon's layout spot moved; keep it under the mouse.
+            SetShift(el, want - PosOf(el));
+        }
+
+        /// <summary>Moves the neighbor (never the dragged icon, which would lose the mouse) to the other side, gliding it there.</summary>
+        void MoveNeighbor(FrameworkElement other, int from, int to)
+        {
+            double before = PosOf(other);
+            _dragPanel.Children.RemoveAt(from);
+            _dragPanel.Children.Insert(to, other);
+            _dragPanel.UpdateLayout();
+            SetShift(other, before - PosOf(other), 180);
+        }
+
+        void EndDrag()
+        {
+            var el = _dragEl;
+            var panel = _dragPanel;
+            _dragging = false;
+            _dragEl = null;
+            if (el.IsMouseCaptured) el.ReleaseMouseCapture();
+            el.Opacity = 1;
+            var scale = (el.RenderTransform as TransformGroup)?.Children.OfType<ScaleTransform>().FirstOrDefault();
+            if (scale != null) AnimateScale(scale, 1, 220, Spring);
+            var tt = ShiftOf(el);
+            double now = Vertical ? tt.Y : tt.X;
+            SetShift(el, now, 200); // settle into its new spot
+            Panel.SetZIndex(el, 0);
+
+            bool moved = panel.Children.IndexOf(el) != _dragFrom;
+            bool waiting = _refreshWaiting;
+            _refreshWaiting = false;
+            // Save after the settle animation so the rebuild doesn't cut it short.
+            var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(Anim ? 220 : 1) };
+            t.Tick += (s, e) =>
+            {
+                t.Stop();
+                if (moved && panel == _pinned)
+                    _manager.ReorderPins(_pinned.Children.OfType<FrameworkElement>().Select(b => b.Tag as string).Where(x => x != null).ToList());
+                else if (moved && panel == _items)
+                    _manager.ReorderWindows(_items.Children.OfType<FrameworkElement>().SelectMany(b => b.Tag as List<IntPtr> ?? new List<IntPtr>()).ToList());
+                else if (waiting)
+                    _manager.RefreshAll();
+            };
+            t.Start();
         }
 
         /// <summary>What a pinned icon is showing right now: its open windows and whether one is in front.</summary>
@@ -1729,6 +1903,7 @@ namespace MonitorDeck.UI
 
         public void Refresh(List<IntPtr> windows, IntPtr fg)
         {
+            if (_dragging) { _refreshWaiting = true; return; } // redraw once the drag is done
             var mine = windows.Where(h => !_s.OnlyThisMonitor || Win32.MonitorFromWindow(h, Win32.MONITOR_DEFAULTTONEAREST) == _monitor.Handle).ToList();
             // Remember what was there before, so only real changes animate.
             var before = new HashSet<IntPtr>(_lastWindows);
@@ -1864,6 +2039,8 @@ namespace MonitorDeck.UI
                 }
             };
             item.MouseRightButtonUp += (s, e) => { _manager.ClosePreview(); ShowItemMenu(group, item); e.Handled = true; };
+            item.Tag = group;
+            EnableReorder(item, _items);
             return item;
         }
 
