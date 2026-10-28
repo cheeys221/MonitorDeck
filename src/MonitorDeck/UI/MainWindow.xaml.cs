@@ -55,7 +55,7 @@ namespace MonitorDeck.UI
             Loaded += (s, e) =>
             {
                 if (Content is FrameworkElement root) AnimateIn(root, 8);
-                Nav.SelectedIndex = 0;
+                if (Nav.SelectedIndex < 0) Nav.SelectedIndex = 0; // keep a page that was asked for before the window finished loading
                 RefreshMonitors();
                 InitExtras();
                 StartLiveApply();
@@ -595,6 +595,31 @@ namespace MonitorDeck.UI
         }
 
         // ---------- Navigation ----------
+
+        /// <summary>
+        /// Scrolls to a setting, puts the cursor in it and briefly highlights it (e.g. "Change city" from the
+        /// weather panel goes straight to the city box). Waits until the page has been laid out.
+        /// </summary>
+        public void FocusSetting(string name)
+        {
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (FindName(name) is not FrameworkElement el || !el.IsVisible) return;
+                try
+                {
+                    var top = el.TransformToAncestor((Visual)Scroller.Content).Transform(new Point(0, 0)).Y;
+                    Scroller.ScrollToVerticalOffset(Math.Max(0, top - Scroller.ViewportHeight / 3));
+                }
+                catch { el.BringIntoView(); }
+                if (el is TextBox tb) { tb.Focus(); tb.SelectAll(); } else el.Focus();
+                // A short glow so it's easy to spot.
+                var glow = new System.Windows.Media.Effects.DropShadowEffect { Color = ((SolidColorBrush)AppTheme.Accent).Color, ShadowDepth = 0, BlurRadius = 18, Opacity = 0 };
+                el.Effect = glow;
+                var pulse = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(350)) { AutoReverse = true, RepeatBehavior = new RepeatBehavior(2) };
+                pulse.Completed += (s, e) => el.Effect = null;
+                glow.BeginAnimation(System.Windows.Media.Effects.DropShadowEffect.OpacityProperty, pulse);
+            }), System.Windows.Threading.DispatcherPriority.ContextIdle);
+        }
 
         public void Navigate(string pageName)
         {

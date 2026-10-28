@@ -44,15 +44,16 @@ namespace MonitorDeck.UI
         /// <summary>A window started moving or resizing.</summary>
         public void OnMoveSizeStart(IntPtr h)
         {
-            if (!_wobblyOn || h == IntPtr.Zero || WindowUtil.IsOwn(h) || Win32.IsZoomed(h) || !WindowUtil.IsAppWindow(h)) return;
+            if (!_wobblyOn || h == IntPtr.Zero || WindowUtil.IsOwn(h) || !WindowUtil.IsAppWindow(h)) return;
             if (!CanHide(h)) return;
             try
             {
                 Win32.GetCursorPos(out var cursor);
                 Win32.GetWindowRect(h, out var rect);
                 double strength = _wobbliness;
+                bool maximized = Win32.IsZoomed(h);
                 EnsureThread();
-                _fx.BeginInvoke(new Action(() => WobbleArm(h, rect, cursor, strength)));
+                _fx.BeginInvoke(new Action(() => WobbleArm(h, rect, cursor, strength, maximized)));
             }
             catch (Exception ex) { Log.Error(ex, "Wobbly start"); }
         }
@@ -82,6 +83,8 @@ namespace MonitorDeck.UI
             public bool Moving, Hidden, Released, Done;
             public double ReleasedAt;
             public int WarmupFrames;
+            public bool WasMaximized;        // a maximized window shrinks back to normal size when pulled off the top
+            public int RearmFrames;          // frames to wait for it to redraw at that size before taking its picture
             public Point Origin;
             public GridMesh Mesh;
             public Point[] Pos, Vel;         // spring points (physics grid)
@@ -93,7 +96,7 @@ namespace MonitorDeck.UI
         const int PhysN = 7;    // physics grid: 7×7 points
         const int RenderN = 24; // drawn as a smooth 24×24 mesh through them
 
-        void WobbleArm(IntPtr h, RECT rect, POINT cursor, double strength)
+        void WobbleArm(IntPtr h, RECT rect, POINT cursor, double strength, bool maximized)
         {
             if (_wobble != null) EndWobble(_wobble, immediately: true);
             var (_, visible) = RestoredRectFor(h, rect);
@@ -108,8 +111,10 @@ namespace MonitorDeck.UI
                 GrabU = Math.Clamp((cursor.X - visible.Left) / (double)Math.Max(1, visible.Width), 0, 1),
                 GrabV = Math.Clamp((cursor.Y - visible.Top) / (double)Math.Max(1, visible.Height), 0, 1),
             };
-            // Copy the picture now, while the window is still fully on screen.
-            w.Picture = ScreenTools.Capture(visible);
+            // Copy the picture now, while the window is still fully on screen. (A maximized window gets its picture
+            // once it has shrunk back to its normal size, see WobbleTick.)
+            w.WasMaximized = maximized;
+            if (!maximized) w.Picture = ScreenTools.Capture(visible);
             _wobble = w;
             if (!_wobbleHooked) { System.Windows.Media.CompositionTarget.Rendering += WobbleTick; _wobbleHooked = true; }
         }
@@ -141,8 +146,30 @@ namespace MonitorDeck.UI
                 if (!Win32.IsWindow(w.Window)) { EndWobble(w, immediately: true); return; }
                 Win32.GetWindowRect(w.Window, out var now);
 
-                // A resize (or a maximized window being pulled out) isn't a move: leave it alone.
-                if (now.Width != w.StartRect.Width || now.Height != w.StartRect.Height) { EndWobble(w, immediately: true); return; }
+                if (now.Width != w.StartRect.Width || now.Height != w.StartRect.Height)
+                {
+                    // A maximized window pulled off the top shrinks back to its normal size first: start over at that size.
+                    if (w.WasMaximized && !w.Moving && !Win32.IsZoomed(w.Window))
+                    {
+                        w.WasMaximized = false;
+                        w.StartRect = now;
+                        w.RearmFrames = 3;
+                        return;
+                    }
+                    EndWobble(w, immediately: true); // a resize isn't a move: leave it alone
+                    return;
+                }
+                if (w.RearmFrames > 0)
+                {
+                    if (--w.RearmFrames > 0) return;
+                    Rearm(w, now); // it has redrawn at its normal size: take its picture now
+                    return;
+                }
+                if (w.Picture == null)
+                {
+                    if (w.Released) EndWobble(w, immediately: true);
+                    return; // still maximized (just clicked, not pulled off yet)
+                }
 
                 if (!w.Moving)
                 {
@@ -154,6 +181,20 @@ namespace MonitorDeck.UI
                 if (w.Pos != null && w.Mesh != null) Step(w, now);
             }
             catch (Exception ex) { Log.Error(ex, "Wobbly frame"); EndWobble(w, immediately: true); }
+        }
+
+        /// <summary>Takes the picture of a formerly maximized window at its normal size, wherever the drag has it now.</summary>
+        void Rearm(Wobble w, RECT now)
+        {
+            var (_, visible) = RestoredRectFor(w.Window, now);
+            Win32.GetCursorPos(out var cursor);
+            w.StartRect = now;
+            w.BorderL = visible.Left - now.Left;
+            w.BorderR = now.Right - visible.Right;
+            w.BorderB = now.Bottom - visible.Bottom;
+            w.GrabU = Math.Clamp((cursor.X - visible.Left) / (double)Math.Max(1, visible.Width), 0, 1);
+            w.GrabV = Math.Clamp((cursor.Y - visible.Top) / (double)Math.Max(1, visible.Height), 0, 1);
+            w.Picture = ScreenTools.Capture(visible);
         }
 
         void StartMoving(Wobble w, RECT now)

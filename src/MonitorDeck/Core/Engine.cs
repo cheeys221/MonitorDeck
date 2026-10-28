@@ -399,7 +399,7 @@ namespace MonitorDeck.Core
         // ---- Things the tray menu, hotkeys and settings window share ----
 
         /// <param name="page">Optional page to open, e.g. "PageTaskbars".</param>
-        public void ShowSettings(string page = null)
+        public void ShowSettings(string page = null, string focus = null)
         {
             if (_main == null)
             {
@@ -410,6 +410,7 @@ namespace MonitorDeck.Core
             if (_main.WindowState == WindowState.Minimized) _main.WindowState = WindowState.Normal;
             _main.Activate();
             if (page != null) _main.Navigate(page);
+            if (focus != null) _main.FocusSetting(focus);
         }
 
         public void IdentifyMonitors() => IdentifyOverlay.ShowAll();

@@ -112,7 +112,7 @@ namespace MonitorDeck.UI
 
         FrameworkElement SettingsLink()
         {
-            var t = Tile(Label("Change city", 12, AppTheme.Accent), () => { CloseAnimated(); _engine.ShowSettings("PageTaskbars"); }, new Thickness(8, 4, 8, 4));
+            var t = Tile(Label("Change city", 12, AppTheme.Accent), () => { CloseAnimated(); _engine.ShowSettings("PageTaskbars", "WeatherCityBox"); }, new Thickness(8, 4, 8, 4));
             t.HorizontalAlignment = HorizontalAlignment.Left;
             return t;
         }
