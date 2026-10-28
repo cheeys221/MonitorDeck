@@ -150,7 +150,7 @@ namespace MonitorDeck.Core
             var now = DateTime.Now;
             string clip = "";
             if (text.Contains("{clipboard}")) try { clip = Clipboard.ContainsText() ? Clipboard.GetText() : ""; } catch { }
-            return (text ?? "").Replace("{date}", now.ToString("d")).Replace("{time}", now.ToString("t")).Replace("{clipboard}", clip);
+            return (text ?? "").Replace("{date}", now.ToString("d")).Replace("{time}", Units.Time(now)).Replace("{clipboard}", clip);
         }
 
         static INPUT Key(ushort vk, bool up) => new INPUT { type = 1, u = new InputUnion { ki = new KEYBDINPUT { wVk = vk, dwFlags = up ? 2u : 0u } } };

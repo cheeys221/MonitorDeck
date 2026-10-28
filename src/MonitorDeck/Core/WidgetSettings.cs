@@ -96,7 +96,7 @@ namespace MonitorDeck.Core
                 case Countdown: w.Title = "Vacation"; break;
                 case Weather: w.Text = "London"; break;
                 case Launcher: w.Title = "Apps"; break;
-                case Custom: w.Text = "{time:HH:mm}\n{date:dddd, d MMMM}\nCPU {cpu}  ·  RAM {ram}"; w.FontSize = 22; break;
+                case Custom: w.Text = "{time}\n{date:dddd, d MMMM}\nCPU {cpu}  ·  RAM {ram}"; w.FontSize = 22; break;
                 case Photo: w.Corner = 14; break;
                 case Todo: w.Title = "To do"; w.Items.Add("Try MonitorDeck widgets"); break;
                 case News: w.Title = "News"; w.Text = "https://feeds.bbci.co.uk/news/rss.xml"; break;

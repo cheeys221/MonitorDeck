@@ -89,6 +89,12 @@ namespace MonitorDeck.Core
             if (Outputs.TryGetValue(name, out var cached)) Outputs[name] = (DateTime.MinValue, cached.Text);
         }
 
+        /// <summary>Makes every script widget run its script again right away (e.g. after switching °C/°F).</summary>
+        public static void RefreshAll()
+        {
+            foreach (var key in Outputs.Keys) Refresh(key);
+        }
+
         /// <summary>Writes the example script a new Status board widget starts with, if it isn't there.</summary>
         public static void EnsureStatusExample()
         {

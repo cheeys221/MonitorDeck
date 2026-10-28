@@ -142,6 +142,7 @@ namespace MonitorDeck.Core
         public void ApplySettings()
         {
             UI.AppTheme.Apply(Settings.General.Theme);
+            Units.Configure(Settings.General);
             ResumeHotkeys();
             Zones.Configure(Settings.Zones);
             Memory.Configure(Settings.WindowMemory);
@@ -183,6 +184,8 @@ namespace MonitorDeck.Core
             ("memory", Settings.WindowMemory, () => Memory.Configure(Settings.WindowMemory)),
             ("wallpaperExtras", Settings.WallpaperExtras, () => WallpaperExtras.Configure(Settings.WallpaperExtras)),
             ("theme", Settings.General.Theme, () => UI.AppTheme.Apply(Settings.General.Theme)),
+            // °C/°F and 12/24-hour: redraw widgets and re-run status scripts so everything switches at once.
+            ("units", new { Settings.General.TemperatureUnit, Settings.General.ClockFormat }, () => { Units.Configure(Settings.General); Scripts.RefreshAll(); Widgets.Refresh(); }),
             ("updates", new { Settings.General.AutoUpdate, Settings.General.UpdateRepo }, () => Updater.Configure(Settings.General)),
             ("startup", Settings.StartWithWindows, () => StartupManager.Set(Settings.StartWithWindows)),
             ("triggers", new { Settings.TriggersEnabled, Settings.Triggers }, () => Triggers.Prime()),

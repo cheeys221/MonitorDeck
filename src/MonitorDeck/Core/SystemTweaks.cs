@@ -135,8 +135,7 @@ namespace MonitorDeck.Core
             if (s.Enabled) { _timer.Start(); Check(); } else _timer.Stop();
         }
 
-        internal static TimeSpan ParseTime(string s, TimeSpan fallback) =>
-            TimeSpan.TryParse(s, out var t) && t >= TimeSpan.Zero && t < TimeSpan.FromDays(1) ? t : fallback;
+        internal static TimeSpan ParseTime(string s, TimeSpan fallback) => Units.ParseTime(s) ?? fallback;
 
         void Check()
         {

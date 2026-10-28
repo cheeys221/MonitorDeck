@@ -290,7 +290,7 @@ namespace MonitorDeck.UI.Widgets
                 _busy = false;
                 if (t.IsFaulted) return;
                 var (temp, gpu) = t.Result;
-                _cpuTemp.Text = temp is double c ? $"{c:0}°C" : "—";
+                _cpuTemp.Text = temp is double c ? Units.Temp(c) : "—";
                 _note.Text = temp == null ? "This PC doesn't share its temperature sensors with Windows." : "";
                 _gpuRing.Set((gpu ?? 0) / 100);
                 _gpu.Text = gpu is double g ? $"{g:0}%" : "—";
@@ -637,7 +637,7 @@ namespace MonitorDeck.UI.Widgets
                     var tz = TimeZoneInfo.FindSystemTimeZoneById(id);
                     var t = TimeZoneInfo.ConvertTime(now, tz);
                     var row = new DockPanel { Margin = new Thickness(0, 5, 0, 5) };
-                    var time = Text(C.Use24Hour ? t.ToString("HH:mm") : t.ToString("h:mm tt"), 22, null, FontWeights.Light);
+                    var time = Text(Units.Time(t), 22, null, FontWeights.Light);
                     DockPanel.SetDock(time, Dock.Right);
                     time.Margin = new Thickness(16, 0, 0, 0);
                     row.Children.Add(time);

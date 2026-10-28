@@ -238,7 +238,7 @@ namespace MonitorDeck.UI.Widgets
             _ampm.Margin = new Thickness(8, 0, 0, 13);
             row.Children.Add(_time);
             if (C.ShowSeconds) row.Children.Add(_seconds);
-            if (!C.Use24Hour) row.Children.Add(_ampm);
+            if (!Units.Hour24) row.Children.Add(_ampm);
             _date = Text("", 15, Dim);
             _date.HorizontalAlignment = HorizontalAlignment.Center;
             _date.Margin = new Thickness(0, -6, 0, 0);
@@ -256,9 +256,9 @@ namespace MonitorDeck.UI.Widgets
 
         public override void Tick(SystemStats s, DateTime now)
         {
-            _time.Text = C.Use24Hour ? now.ToString("HH:mm") : now.ToString("h:mm");
+            _time.Text = Units.ClockFace(now);
             _seconds.Text = ":" + now.ToString("ss");
-            _ampm.Text = now.ToString("tt", CultureInfo.CurrentCulture);
+            _ampm.Text = Units.AmPmOf(now);
             _date.Text = now.ToString("dddd, d MMMM");
         }
     }
@@ -950,7 +950,7 @@ namespace MonitorDeck.UI.Widgets
                 double lat = place.GetProperty("latitude").GetDouble(), lon = place.GetProperty("longitude").GetDouble();
                 _place.Text = place.GetProperty("name").GetString()?.ToUpperInvariant() ?? city.ToUpperInvariant();
 
-                bool metric = RegionInfo.CurrentRegion.IsMetric;
+                bool metric = !Units.Fahrenheit; // follows the °C / °F setting
                 string url = string.Format(CultureInfo.InvariantCulture,
                     "https://api.open-meteo.com/v1/forecast?latitude={0}&longitude={1}&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,is_day" +
                     "&daily=weather_code,temperature_2m_max,temperature_2m_min&forecast_days=4&timezone=auto{2}",
@@ -959,7 +959,7 @@ namespace MonitorDeck.UI.Widgets
                 var cur = wx.RootElement.GetProperty("current");
                 int code = cur.GetProperty("weather_code").GetInt32();
                 bool day = cur.TryGetProperty("is_day", out var d) && d.GetInt32() == 1;
-                _temp.Text = $"{cur.GetProperty("temperature_2m").GetDouble():0}°";
+                _temp.Text = $"{cur.GetProperty("temperature_2m").GetDouble():0}°{(metric ? "C" : "F")}";
                 (_desc.Text, _icon.Text) = Describe(code, day);
                 _extra.Text = $"Feels {cur.GetProperty("apparent_temperature").GetDouble():0}°  ·  Humidity {cur.GetProperty("relative_humidity_2m").GetDouble():0}%  ·  Wind {cur.GetProperty("wind_speed_10m").GetDouble():0} {(metric ? "km/h" : "mph")}";
 

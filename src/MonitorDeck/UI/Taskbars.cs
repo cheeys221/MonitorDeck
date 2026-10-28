@@ -1355,7 +1355,7 @@ namespace MonitorDeck.UI
         void UpdateClock()
         {
             var now = DateTime.Now;
-            string time = now.ToString(_s.ShowSeconds ? "T" : "t");
+            string time = Units.Time(now, _s.ShowSeconds);
             _clock.Text = Vertical || ThicknessDip >= 40 ? time + "\n" + now.ToString("d") : time;
         }
 
@@ -1712,29 +1712,56 @@ namespace MonitorDeck.UI
         int _dragFrom;
         double _grab;
 
-        /// <summary>Lets an icon be held and dragged along the bar to a new spot.</summary>
+        readonly System.Windows.Threading.DispatcherTimer _dragPoll = new System.Windows.Threading.DispatcherTimer(System.Windows.Threading.DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(12) };
+        DateTime _dragEndedAt;
+
+        /// <summary>
+        /// Lets an icon be held and dragged along the bar to a new spot. While the button is down the real cursor
+        /// position is followed directly, so a preview popping up over the icon or a lost mouse event can't break it.
+        /// </summary>
         void EnableReorder(FrameworkElement el, StackPanel panel)
         {
-            el.PreviewMouseLeftButtonDown += (s, e) => { _dragEl = el; _dragPanel = panel; _pressPt = e.GetPosition(panel); _dragging = false; };
-            el.PreviewMouseMove += (s, e) =>
+            el.PreviewMouseLeftButtonDown += (s, e) =>
             {
-                if (_dragEl != el || e.LeftButton != MouseButtonState.Pressed) return;
-                var p = e.GetPosition(panel);
-                if (!_dragging)
-                {
-                    if (Math.Abs(Along(p) - Along(_pressPt)) < 8 && Math.Abs(Across(p) - Across(_pressPt)) < 8) return;
-                    BeginDrag(el, panel);
-                }
-                DragTo(p);
-                e.Handled = true;
+                if (_dragging) { EndDrag(); _dragEndedAt = DateTime.MinValue; } // clear anything left over from an earlier drag
+                _dragEl = el;
+                _dragPanel = panel;
+                _pressPt = e.GetPosition(panel);
+                if (!_dragPollHooked) { _dragPoll.Tick += (a, b) => PollDrag(); _dragPollHooked = true; }
+                _dragPoll.Start();
             };
             el.PreviewMouseLeftButtonUp += (s, e) =>
             {
-                if (_dragEl != el) return;
-                if (_dragging) { EndDrag(); e.Handled = true; } // a drag is never also a click
-                else _dragEl = null;
+                if (_dragging && _dragEl == el) { EndDrag(); e.Handled = true; }
+                // A drag is never also a click, even if the release was noticed by the poll first.
+                else if ((DateTime.Now - _dragEndedAt).TotalMilliseconds < 500) e.Handled = true;
+                else if (_dragEl == el) { _dragEl = null; _dragPoll.Stop(); }
             };
-            el.LostMouseCapture += (s, e) => { if (_dragEl == el && _dragging) EndDrag(); };
+        }
+
+        bool _dragPollHooked;
+
+        /// <summary>Follows the mouse from the moment an icon is pressed until the button is let go.</summary>
+        void PollDrag()
+        {
+            var el = _dragEl;
+            if (el == null || _dragPanel == null || PresentationSource.FromVisual(_dragPanel) == null) { _dragPoll.Stop(); if (_dragging) EndDrag(); return; }
+            bool down = (Win32.GetAsyncKeyState(Win32.GetSystemMetrics(23) != 0 ? 0x02 : 0x01) & 0x8000) != 0; // respects swapped mouse buttons
+            if (!down)
+            {
+                _dragPoll.Stop();
+                if (_dragging) EndDrag(); else _dragEl = null;
+                return;
+            }
+            Win32.GetCursorPos(out var c);
+            Point p;
+            try { p = _dragPanel.PointFromScreen(new Point(c.X, c.Y)); } catch { return; }
+            if (!_dragging)
+            {
+                if (Math.Abs(Along(p) - Along(_pressPt)) < 8 && Math.Abs(Across(p) - Across(_pressPt)) < 8) return;
+                BeginDrag(el, _dragPanel);
+            }
+            DragTo(p);
         }
 
         double Along(Point p) => Vertical ? p.Y : p.X;
@@ -1793,6 +1820,7 @@ namespace MonitorDeck.UI
             // Slide past a neighbor once the dragged icon's middle crosses the neighbor's middle.
             double mid = want + SizeOf(el) / 2;
             int i = kids.IndexOf(el);
+            if (i < 0) return;
             if (i > 0 && kids[i - 1] is FrameworkElement prev && mid < PosOf(prev) + SizeOf(prev) / 2) MoveNeighbor(prev, i - 1, i);
             else if (i < kids.Count - 1 && kids[i + 1] is FrameworkElement next && mid > PosOf(next) + SizeOf(next) / 2) MoveNeighbor(next, i + 1, i);
             else return;
@@ -1816,6 +1844,9 @@ namespace MonitorDeck.UI
             var panel = _dragPanel;
             _dragging = false;
             _dragEl = null;
+            _dragPoll.Stop();
+            _dragEndedAt = DateTime.Now;
+            if (el == null || panel == null) return;
             if (el.IsMouseCaptured) el.ReleaseMouseCapture();
             el.Opacity = 1;
             var scale = (el.RenderTransform as TransformGroup)?.Children.OfType<ScaleTransform>().FirstOrDefault();

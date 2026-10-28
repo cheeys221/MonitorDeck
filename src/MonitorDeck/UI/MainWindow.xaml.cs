@@ -68,6 +68,8 @@ namespace MonitorDeck.UI
         public string[] LiveKinds => WallpaperExtras.LiveKinds;
         public string[] HoverCorners => WidgetSettings.Corners;
         public string[] AppThemes => GeneralExtras.Themes;
+        public string[] TemperatureChoices => Units.TemperatureChoices;
+        public string[] ClockChoices => Units.ClockChoices;
         public IReadOnlyList<TimeZoneInfo> TimeZones { get; } = TimeZoneInfo.GetSystemTimeZones();
 
         /// <summary>Fills the lists and pickers that aren't simple bindings (after loading or discarding changes).</summary>

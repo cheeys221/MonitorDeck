@@ -130,6 +130,10 @@ namespace MonitorDeck.Core
     {
         public static readonly string[] Themes = { "Dark", "Light", "Follow Windows" };
         public string Theme { get; set; } = "Dark";
+        /// <summary>"Automatic", "°C" or "°F" (see <see cref="Units"/>).</summary>
+        public string TemperatureUnit { get; set; } = "Automatic";
+        /// <summary>"Automatic", "12-hour" or "24-hour".</summary>
+        public string ClockFormat { get; set; } = "Automatic";
         public bool CommandPalette { get; set; } = true;
         public bool AutoUpdate { get; set; }
         /// <summary>GitHub repository ("owner/name") whose releases contain MonitorDeckSetup.exe.</summary>

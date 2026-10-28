@@ -2,11 +2,14 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:ui="clr-namespace:MonitorDeck.UI"
+        xmlns:core="clr-namespace:MonitorDeck.Core"
         Style="{StaticResource {x:Type Window}}"
         Title="MonitorDeck" Width="1120" Height="760" MinWidth="880" MinHeight="560"
         WindowStartupLocation="CenterScreen">
     <Window.Resources>
         <ui:TypeVisibilityConverter x:Key="TypeVis"/>
+        <core:TimeTextConverter x:Key="TimeText"/>
+        <core:DateTimeTextConverter x:Key="DateTimeText"/>
         <!-- A color sample you can click to open the color wheel. -->
         <Style x:Key="ColorSwatch" TargetType="Border">
             <Setter Property="Width" Value="26"/>
@@ -855,7 +858,7 @@
                                             <Button Content="Add" Margin="8,0,0,0" Click="WidgetZoneAdd_Click"/>
                                             <Button Content="Remove" Margin="8,0,0,0" Click="WidgetZoneRemove_Click"/>
                                         </StackPanel>
-                                        <CheckBox Content="24-hour time" IsChecked="{Binding Use24Hour}" Margin="0,8,0,0"/>
+                                        <TextBlock Style="{StaticResource Sub}" Margin="0,8,0,0" Text="12- or 24-hour: set it for the whole app on the General page."/>
                                     </StackPanel>
 
                                     <!-- Clock -->
@@ -867,7 +870,7 @@
                                             </StackPanel>
                                         </WrapPanel>
                                         <CheckBox Content="Show seconds" IsChecked="{Binding ShowSeconds}"/>
-                                        <CheckBox Content="24-hour time" IsChecked="{Binding Use24Hour}"/>
+                                        <TextBlock Style="{StaticResource Sub}" Margin="0,4,0,0" Text="12- or 24-hour: set it for the whole app on the General page."/>
                                     </StackPanel>
 
                                     <!-- Text: note, weather city, custom template -->
@@ -894,7 +897,7 @@
                                     <!-- Countdown -->
                                     <StackPanel Visibility="{Binding Type, Converter={StaticResource TypeVis}, ConverterParameter=Countdown}" Margin="0,0,0,10">
                                         <TextBlock Text="Counting down to (date and time)" Style="{StaticResource Label}"/>
-                                        <TextBox Width="220" HorizontalAlignment="Left" Text="{Binding Target, StringFormat='yyyy-MM-dd HH:mm', UpdateSourceTrigger=LostFocus}"/>
+                                        <TextBox Width="220" HorizontalAlignment="Left" Text="{Binding Target, Converter={StaticResource DateTimeText}, UpdateSourceTrigger=LostFocus}"/>
                                     </StackPanel>
 
                                     <!-- Photo -->
@@ -1346,10 +1349,10 @@
                                 <CheckBox Content="Switch Windows between light and dark at set times" IsChecked="{Binding Pro.ThemeSchedule.Enabled}"/>
                                 <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
                                     <TextBlock Text="Light from" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                    <TextBox Width="70" Text="{Binding Pro.ThemeSchedule.LightAt}"/>
+                                    <TextBox Width="90" Text="{Binding Pro.ThemeSchedule.LightAt, Converter={StaticResource TimeText}, UpdateSourceTrigger=LostFocus}"/>
                                     <TextBlock Text="Dark from" VerticalAlignment="Center" Margin="20,0,8,0"/>
-                                    <TextBox Width="70" Text="{Binding Pro.ThemeSchedule.DarkAt}"/>
-                                    <TextBlock Style="{StaticResource Sub}" Margin="12,0,0,0" VerticalAlignment="Center" Text="24-hour, e.g. 07:00 and 19:30"/>
+                                    <TextBox Width="90" Text="{Binding Pro.ThemeSchedule.DarkAt, Converter={StaticResource TimeText}, UpdateSourceTrigger=LostFocus}"/>
+                                    <TextBlock Style="{StaticResource Sub}" Margin="12,0,0,0" VerticalAlignment="Center" Text="Type it either way, e.g. 7:00 AM or 19:30"/>
                                 </StackPanel>
                                 <CheckBox Content="Apps" IsChecked="{Binding Pro.ThemeSchedule.SwitchApps}" Margin="0,8,0,0"/>
                                 <CheckBox Content="Windows itself (taskbar, Start)" IsChecked="{Binding Pro.ThemeSchedule.SwitchSystem}"/>
@@ -1378,9 +1381,9 @@
                                 <CheckBox Content="All day" IsChecked="{Binding Pro.NightLight.AllDay}" Margin="0,8,0,0"/>
                                 <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
                                     <TextBlock Text="From" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                    <TextBox Width="70" Text="{Binding Pro.NightLight.From}"/>
+                                    <TextBox Width="90" Text="{Binding Pro.NightLight.From, Converter={StaticResource TimeText}, UpdateSourceTrigger=LostFocus}"/>
                                     <TextBlock Text="to" VerticalAlignment="Center" Margin="10,0"/>
-                                    <TextBox Width="70" Text="{Binding Pro.NightLight.To}"/>
+                                    <TextBox Width="90" Text="{Binding Pro.NightLight.To, Converter={StaticResource TimeText}, UpdateSourceTrigger=LostFocus}"/>
                                     <Button Content="Turn on / off now" Margin="20,0,0,0" Tag="nightlight.toggle" Click="RunTool_Click"/>
                                 </StackPanel>
                             </StackPanel>
@@ -1438,6 +1441,15 @@
                                     <ComboBox Width="180" SelectedItem="{Binding General.Theme}" ItemsSource="{Binding AppThemes, RelativeSource={RelativeSource AncestorType=Window}}"/>
                                 </StackPanel>
                                 <TextBlock Style="{StaticResource Sub}" Margin="0,8,0,0" Text="Changes the settings window, menus, Start menu and other panels. &quot;Follow Windows&quot; matches the app mode in Windows Settings › Personalization › Colors. Reopen this window to see a change."/>
+                                <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                                    <TextBlock Text="Temperature" VerticalAlignment="Center" Width="110"/>
+                                    <ComboBox x:Name="TempUnitPicker" Width="180" SelectedItem="{Binding General.TemperatureUnit}" ItemsSource="{Binding TemperatureChoices, RelativeSource={RelativeSource AncestorType=Window}}"/>
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                    <TextBlock Text="Clock" VerticalAlignment="Center" Width="110"/>
+                                    <ComboBox x:Name="ClockFormatPicker" Width="180" SelectedItem="{Binding General.ClockFormat}" ItemsSource="{Binding ClockChoices, RelativeSource={RelativeSource AncestorType=Window}}"/>
+                                </StackPanel>
+                                <TextBlock Style="{StaticResource Sub}" Margin="0,8,0,0" Text="Used everywhere in MonitorDeck: the taskbar clock and calendar, clock, world clock, weather, temperature and status board widgets, {time} in text widgets, and times in these settings. &quot;Automatic&quot; follows Windows. Scripts can read MONITORDECK_TEMP_UNIT (C or F) and MONITORDECK_CLOCK (12 or 24) to match."/>
                                 <TextBlock Text="Command palette" Style="{StaticResource H2}" Margin="0,10,0,6"/>
                                 <CheckBox Content="Turn on the command palette (Ctrl+Alt+P by default, change it on the Hotkeys page)" IsChecked="{Binding General.CommandPalette}"/>
                                 <TextBlock Style="{StaticResource Sub}" Margin="0,6,0,0" Text="Type what you want, like &quot;move to monitor 2&quot;, &quot;fading&quot; or an app name, then press Enter."/>

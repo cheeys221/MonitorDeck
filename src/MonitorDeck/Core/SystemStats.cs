@@ -154,7 +154,7 @@ namespace MonitorDeck.Core
             {
                 switch (name)
                 {
-                    case "time": return now.ToString(arg ?? "t");
+                    case "time": return arg == null ? Units.Time(now) : now.ToString(Units.AdaptFormat(arg)); // follows the 12/24-hour setting
                     case "date": return now.ToString(arg ?? "D");
                     case "cpu": return $"{Cpu:0}%";
                     case "ram": return $"{Ram:0}%";

@@ -65,7 +65,7 @@ namespace MonitorDeck.UI
         void Update()
         {
             var now = DateTime.Now;
-            _time.Text = now.ToString("T");
+            _time.Text = Units.Time(now, true);
             _date.Text = now.ToString("D");
             _clocks.Children.Clear();
             foreach (var id in _s.WorldClocks)
@@ -75,7 +75,7 @@ namespace MonitorDeck.UI
                     var tz = TimeZoneInfo.FindSystemTimeZoneById(id);
                     var t = TimeZoneInfo.ConvertTime(now, tz);
                     var row = new DockPanel { Margin = new Thickness(0, 3, 0, 3) };
-                    var right = Label(t.ToString("t"), 15, null, FontWeights.SemiBold);
+                    var right = Label(Units.Time(t), 15, null, FontWeights.SemiBold);
                     DockPanel.SetDock(right, Dock.Right);
                     row.Children.Add(right);
                     var diff = (t - now).TotalHours;
