@@ -85,6 +85,14 @@ namespace MonitorDeck.UI.Widgets
             SavePositions();
         }
 
+        /// <summary>Hides or shows all widgets (used by focus mode).</summary>
+        public void SetHidden(bool hidden)
+        {
+            if (_userHidden == hidden) return;
+            _userHidden = hidden;
+            Sync();
+        }
+
         public void ToggleVisible()
         {
             _userHidden = !_userHidden;

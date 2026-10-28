@@ -83,7 +83,232 @@ namespace MonitorDeck.UI
             CurrentPagePicker.SelectedItem = s.Widgets.CurrentPage;
             DailyCredit.Text = WallpaperExtrasManager.DailyCredit();
             // The full app list takes a moment; load it after the window is up.
-            Dispatcher.BeginInvoke(new Action(() => StartAppPicker.ItemsSource = Shell.Apps()), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                var apps = Shell.Apps();
+                StartAppPicker.ItemsSource = apps;
+                SceneAppPicker.ItemsSource = apps;
+                DockAppPicker.ItemsSource = apps;
+            }), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            RefreshScriptsFound();
+            SceneList_SelectionChanged(null, null);
+        }
+
+        // ---------- Pickers for the Scenes / Tools / Look pages ----------
+
+        public string[] SceneOnOff => SceneConfig.OnOff;
+        public string[] SceneThemes => SceneConfig.Themes;
+        public string[] RemapKeyNames => RemapSettings.KeyNames;
+        public string[] DockEdges => DockSettings.Edges;
+        public List<string> WindowLayoutNames => _engine.Settings.WindowProfiles.Select(p => p.Name).ToList();
+        List<string> _plans, _outputs;
+        public List<string> PowerPlanNames => _plans ??= Safe(() => PowerPlans.List().Select(p => p.Name).ToList());
+        public List<string> AudioOutputNames => _outputs ??= Safe(() => AudioCenter.Outputs().Select(d => d.Name).ToList());
+        static List<string> Safe(Func<List<string>> get) { try { return get(); } catch { return new List<string>(); } }
+
+        static string PickFile(Window owner, string title, string filter)
+        {
+            var dlg = new Microsoft.Win32.OpenFileDialog { Title = title, Filter = filter, DereferenceLinks = false };
+            return dlg.ShowDialog(owner) == true ? dlg.FileName : null;
+        }
+
+        static string PickFolder(string current)
+        {
+            using var dlg = new System.Windows.Forms.FolderBrowserDialog { SelectedPath = current ?? "", UseDescriptionForTitle = true, Description = "Choose a folder" };
+            return dlg.ShowDialog() == System.Windows.Forms.DialogResult.OK ? dlg.SelectedPath : null;
+        }
+
+        static string PickedApp(ComboBox picker) =>
+            picker.SelectedItem is AppEntry a ? a.Id
+            : Shell.Apps().FirstOrDefault(x => string.Equals(x.Name, picker.Text?.Trim(), StringComparison.OrdinalIgnoreCase))?.Id
+              ?? (string.IsNullOrWhiteSpace(picker.Text) ? null : picker.Text.Trim());
+
+        // ---------- Scenes ----------
+
+        void SceneList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            bool any = SceneList.SelectedItem is SceneConfig;
+            SceneEditor.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
+            SceneEmpty.Visibility = any ? Visibility.Collapsed : Visibility.Visible;
+        }
+
+        void SceneAdd_Click(object sender, RoutedEventArgs e)
+        {
+            var scenes = _engine.Settings.Pro.Scenes;
+            var name = "New scene";
+            for (int i = 2; scenes.Any(s => s.Name == name); i++) name = "New scene " + i;
+            var sc = new SceneConfig { Name = name };
+            scenes.Add(sc);
+            SceneList.SelectedItem = sc;
+        }
+
+        void SceneRemove_Click(object sender, RoutedEventArgs e)
+        {
+            if (SceneList.SelectedItem is SceneConfig sc) _engine.Settings.Pro.Scenes.Remove(sc);
+        }
+
+        void SceneApply_Click(object sender, RoutedEventArgs e)
+        {
+            if (SceneList.SelectedItem is not SceneConfig sc) return;
+            ApplyNow();
+            _engine.Scenes.Apply(sc);
+        }
+
+        void SceneAppAdd_Click(object sender, RoutedEventArgs e)
+        {
+            if (SceneList.SelectedItem is SceneConfig sc && PickedApp(SceneAppPicker) is string id && !sc.Apps.Contains(id)) sc.Apps.Add(id);
+        }
+
+        void SceneAppFile_Click(object sender, RoutedEventArgs e)
+        {
+            if (SceneList.SelectedItem is SceneConfig sc && PickFile(this, "Choose an app or file", "All files|*.*") is string f) sc.Apps.Add(f);
+        }
+
+        void SceneAppRemove_Click(object sender, RoutedEventArgs e)
+        {
+            if (SceneList.SelectedItem is SceneConfig sc && SceneApps.SelectedItem is string s) sc.Apps.Remove(s);
+        }
+
+        void SceneWallpaper_Click(object sender, RoutedEventArgs e)
+        {
+            if (SceneList.SelectedItem is SceneConfig sc && PickFile(this, "Choose a picture", "Pictures|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp|All files|*.*") is string f) sc.Wallpaper = f;
+        }
+
+        // ---------- Tools ----------
+
+        void RunTool_Click(object sender, RoutedEventArgs e)
+        {
+            if ((sender as FrameworkElement)?.Tag is string id) { ApplyNow(); _engine.RunAction(id, "", IntPtr.Zero); }
+        }
+
+        void CaptureFolder_Click(object sender, RoutedEventArgs e)
+        {
+            var t = _engine.Settings.Pro.Tools;
+            if (PickFolder(t.CaptureFolder) is string f) { t.CaptureFolder = f; RebindPro(); }
+        }
+
+        void SnippetAdd_Click(object sender, RoutedEventArgs e) => _engine.Settings.Pro.Expander.Snippets.Add(new TextSnippet { Trigger = ";" });
+        void SnippetRemove_Click(object sender, RoutedEventArgs e) { if ((sender as FrameworkElement)?.Tag is TextSnippet s) _engine.Settings.Pro.Expander.Snippets.Remove(s); }
+        void RemapAdd_Click(object sender, RoutedEventArgs e) => _engine.Settings.Pro.Remap.Keys.Add(new KeyRemap { From = "CapsLock", To = "Escape" });
+        void RemapRemove_Click(object sender, RoutedEventArgs e) { if ((sender as FrameworkElement)?.Tag is KeyRemap k) _engine.Settings.Pro.Remap.Keys.Remove(k); }
+        void RuleAdd_Click(object sender, RoutedEventArgs e) => _engine.Settings.Pro.Windows.Rules.Add(new WindowRule());
+        void RuleRemove_Click(object sender, RoutedEventArgs e) { if ((sender as FrameworkElement)?.Tag is WindowRule r) _engine.Settings.Pro.Windows.Rules.Remove(r); }
+
+        void DockAppAdd_Click(object sender, RoutedEventArgs e)
+        {
+            var items = _engine.Settings.Pro.Dock.Items;
+            if (PickedApp(DockAppPicker) is string id && !items.Contains(id)) items.Add(id);
+        }
+
+        void DockFileAdd_Click(object sender, RoutedEventArgs e)
+        {
+            if (PickFile(this, "Choose an app or file", "Apps and shortcuts|*.exe;*.lnk;*.url|All files|*.*") is string f) _engine.Settings.Pro.Dock.Items.Add(f);
+        }
+
+        void DockRemove_Click(object sender, RoutedEventArgs e)
+        {
+            if (DockList.SelectedItem is string s) _engine.Settings.Pro.Dock.Items.Remove(s);
+        }
+
+        void ScriptsOpen_Click(object sender, RoutedEventArgs e)
+        {
+            ApplyNow();
+            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", "\"" + Scripts.Folder + "\"") { UseShellExecute = true }); } catch { }
+            RefreshScriptsFound();
+        }
+
+        void RefreshScriptsFound()
+        {
+            var list = Safe(Scripts.List);
+            ScriptsFound.Text = list.Count == 0 ? "No scripts found yet." : "Found: " + string.Join(", ", list);
+        }
+
+        // ---------- Look & feel ----------
+
+        void ThemeWall_Click(object sender, RoutedEventArgs e)
+        {
+            if (PickFile(this, "Choose a picture", "Pictures|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp|All files|*.*") is not string f) return;
+            var ts = _engine.Settings.Pro.ThemeSchedule;
+            if ((sender as FrameworkElement)?.Tag as string == "Dark") ts.DarkWallpaper = f; else ts.LightWallpaper = f;
+        }
+
+        /// <summary>Refreshes bindings for settings that don't announce changes.</summary>
+        void RebindPro()
+        {
+            DataContext = null;
+            DataContext = _engine.Settings;
+        }
+
+        // ---------- Sync and sharing ----------
+
+        void SyncFolder_Click(object sender, RoutedEventArgs e)
+        {
+            var s = _engine.Settings.Pro.Sync;
+            if (PickFolder(s.Folder) is string f) { s.Folder = f; RebindPro(); }
+        }
+
+        /// <summary>The look of a setup (taskbars, widgets, wallpaper, theme, window look, cursor, night light, dock), without anything personal like layouts or hotkeys.</summary>
+        sealed class SharedSetup
+        {
+            public string Kind { get; set; } = "MonitorDeck setup";
+            public TaskbarSettings Taskbar { get; set; }
+            public WidgetSettings Widgets { get; set; }
+            public WallpaperSettings Wallpaper { get; set; }
+            public WallpaperExtras WallpaperExtras { get; set; }
+            public string Theme { get; set; }
+            public WindowLookSettings Windows { get; set; }
+            public CursorSettings Cursor { get; set; }
+            public NightLightSettings NightLight { get; set; }
+            public DockSettings Dock { get; set; }
+        }
+
+        void SetupExport_Click(object sender, RoutedEventArgs e)
+        {
+            var dlg = new Microsoft.Win32.SaveFileDialog { Title = "Share this setup", FileName = "My MonitorDeck setup.mdsetup", Filter = "MonitorDeck setup|*.mdsetup" };
+            if (dlg.ShowDialog(this) != true) return;
+            var s = _engine.Settings;
+            var setup = new SharedSetup
+            {
+                Taskbar = s.Taskbar, Widgets = s.Widgets, Wallpaper = s.Wallpaper, WallpaperExtras = s.WallpaperExtras,
+                Theme = s.General.Theme, Windows = s.Pro.Windows, Cursor = s.Pro.Cursor, NightLight = s.Pro.NightLight, Dock = s.Pro.Dock,
+            };
+            try
+            {
+                System.IO.File.WriteAllText(dlg.FileName, System.Text.Json.JsonSerializer.Serialize(setup, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+                SetStatus("Setup saved. Send the file to anyone with MonitorDeck; they can load it with \"Load a setup\".");
+            }
+            catch (Exception ex) { SetStatus("Couldn't save: " + ex.Message); }
+        }
+
+        void SetupImport_Click(object sender, RoutedEventArgs e)
+        {
+            if (PickFile(this, "Load a setup", "MonitorDeck setup|*.mdsetup|All files|*.*") is not string f) return;
+            try
+            {
+                var setup = System.Text.Json.JsonSerializer.Deserialize<SharedSetup>(System.IO.File.ReadAllText(f), new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+                if (setup?.Kind != "MonitorDeck setup") throw new InvalidOperationException("this isn't a MonitorDeck setup file");
+                if (MessageBox.Show(this, "Use the taskbar, widgets, wallpaper and look from this setup? Your hotkeys, layouts and other settings stay as they are. (\"Undo my changes\" puts everything back.)", "Load a setup", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+                var s = _engine.Settings;
+                if (setup.Taskbar != null) s.Taskbar = setup.Taskbar;
+                if (setup.Widgets != null) s.Widgets = setup.Widgets;
+                if (setup.Wallpaper != null) s.Wallpaper = setup.Wallpaper;
+                if (setup.WallpaperExtras != null) s.WallpaperExtras = setup.WallpaperExtras;
+                if (!string.IsNullOrEmpty(setup.Theme)) s.General.Theme = setup.Theme;
+                if (setup.Windows != null) s.Pro.Windows = setup.Windows;
+                if (setup.Cursor != null) s.Pro.Cursor = setup.Cursor;
+                if (setup.NightLight != null) s.Pro.NightLight = setup.NightLight;
+                if (setup.Dock != null) s.Pro.Dock = setup.Dock;
+                _engine.Save();
+                _engine.ReloadSettings();
+                if (_engine.Settings.Wallpaper.Enabled) _engine.Wallpaper.Apply(false);
+                DataContext = null;
+                DataContext = _engine.Settings;
+                RefreshMonitors();
+                InitExtras();
+                _lastSeen = _lastApplied = Fingerprint(_engine.Settings);
+                SetStatus("Setup loaded.");
+            }
+            catch (Exception ex) { SetStatus("Couldn't load that setup: " + ex.Message); }
         }
 
         // ---------- Window management extras ----------
@@ -372,7 +597,7 @@ namespace MonitorDeck.UI
             Scroller.ScrollToTop();
         }
 
-        IEnumerable<StackPanel> Pages => new[] { PageMonitors, PageHotkeys, PageWindows, PageWallpaper, PageFading, PageTaskbars, PageStart, PageWidgets, PageMouse, PageTriggers, PageGeneral };
+        IEnumerable<StackPanel> Pages => new[] { PageMonitors, PageHotkeys, PageWindows, PageWallpaper, PageFading, PageTaskbars, PageStart, PageWidgets, PageScenes, PageTools, PageLook, PageMouse, PageTriggers, PageGeneral };
 
         /// <summary>Fades an element in while it glides up a little (new pages, the window opening).</summary>
         static void AnimateIn(FrameworkElement el, double rise)

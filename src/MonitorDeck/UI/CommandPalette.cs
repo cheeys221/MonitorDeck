@@ -28,7 +28,7 @@ namespace MonitorDeck.UI
         {
             ("PageMonitors", "Monitors"), ("PageHotkeys", "Hotkeys"), ("PageWindows", "Window management"), ("PageWallpaper", "Wallpaper"),
             ("PageFading", "Monitor fading"), ("PageTaskbars", "Taskbars"), ("PageStart", "Start menu"), ("PageWidgets", "Desktop widgets"),
-            ("PageMouse", "Mouse"), ("PageTriggers", "Triggers"), ("PageGeneral", "General"),
+            ("PageScenes", "Scenes"), ("PageTools", "Tools"), ("PageLook", "Look & feel"), ("PageMouse", "Mouse"), ("PageTriggers", "Triggers"), ("PageGeneral", "General"),
         };
 
         readonly Engine _engine;
@@ -96,6 +96,16 @@ namespace MonitorDeck.UI
             {
                 var p = page;
                 _all.Add(new Entry { Title = name + " settings", Subtitle = "Open MonitorDeck settings", Glyph = Menus.Settings, Keywords = "settings options preferences", Run = () => _engine.ShowSettings(p) });
+            }
+            foreach (var sc in _engine.Settings.Pro.Scenes)
+            {
+                var name = sc.Name;
+                _all.Add(new Entry { Title = "Scene: " + name, Subtitle = "Apply this scene", Glyph = "", Keywords = "scene mode", Run = () => _engine.Scenes.Apply(name) });
+            }
+            foreach (var script in Scripts.List())
+            {
+                var name = script;
+                _all.Add(new Entry { Title = "Script: " + name, Subtitle = "Run your script", Glyph = "", Keywords = "script run", Run = () => Scripts.Run(name) });
             }
             foreach (var app in Shell.Apps())
             {

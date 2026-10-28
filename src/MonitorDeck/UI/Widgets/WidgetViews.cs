@@ -59,6 +59,7 @@ namespace MonitorDeck.UI.Widgets
                 WidgetConfig.News => new NewsView(),
                 WidgetConfig.Timer => new TimerView(),
                 WidgetConfig.WorldClock => new WorldClockView(),
+                WidgetConfig.FolderBox => new FolderBoxView(),
                 _ => c.Style == "Analog" ? new AnalogClockView() : new ClockView(),
             };
             v.C = c;
@@ -81,7 +82,8 @@ namespace MonitorDeck.UI.Widgets
         /// scale up or down to fit the box.
         /// </summary>
         public static bool Flowing(string type) => type == WidgetConfig.Note || type == WidgetConfig.Custom || type == WidgetConfig.Todo
-            || type == WidgetConfig.Clipboard || type == WidgetConfig.News || type == WidgetConfig.Photo || type == WidgetConfig.Launcher;
+            || type == WidgetConfig.Clipboard || type == WidgetConfig.News || type == WidgetConfig.Photo || type == WidgetConfig.Launcher
+            || type == WidgetConfig.FolderBox;
 
         /// <summary>Lets the content stretch to the box the widget was resized to.</summary>
         public virtual void FitToBox()

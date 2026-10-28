@@ -1,0 +1,249 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.IO;
+using System.Text.Json.Serialization;
+
+namespace MonitorDeck.Core
+{
+    // ======================= Scenes =======================
+
+    /// <summary>A whole setup applied at once: apps, layout, wallpaper, widgets, fading, brightness, power, theme.</summary>
+    public sealed class SceneConfig : Observable
+    {
+        public static readonly string[] OnOff = { "Leave as is", "On", "Off" };
+        public static readonly string[] Themes = { "Leave as is", "Light", "Dark" };
+
+        string _name = "New scene", _layout = "", _wallpaper = "", _page = "", _fade = "Leave as is", _plan = "", _theme = "Leave as is", _audio = "", _focus = "Leave as is";
+        int _brightness = -1;
+        bool _minimizeOthers;
+
+        public string Name { get => _name; set => Set(ref _name, value); }
+        /// <summary>Apps, files or links to open.</summary>
+        public ObservableCollection<string> Apps { get; set; } = new ObservableCollection<string>();
+        /// <summary>A saved window layout to restore.</summary>
+        public string WindowLayout { get => _layout; set => Set(ref _layout, value); }
+        public string Wallpaper { get => _wallpaper; set => Set(ref _wallpaper, value); }
+        public string WidgetPage { get => _page; set => Set(ref _page, value); }
+        public string Fading { get => _fade; set => Set(ref _fade, value); }
+        /// <summary>0–100, or -1 to leave it.</summary>
+        public int Brightness { get => _brightness; set => Set(ref _brightness, value); }
+        public string PowerPlan { get => _plan; set => Set(ref _plan, value); }
+        public string Theme { get => _theme; set => Set(ref _theme, value); }
+        public string AudioDevice { get => _audio; set => Set(ref _audio, value); }
+        public string FocusMode { get => _focus; set => Set(ref _focus, value); }
+        public bool MinimizeOthers { get => _minimizeOthers; set => Set(ref _minimizeOthers, value); }
+        public override string ToString() => Name;
+    }
+
+    // ======================= Windows =======================
+
+    /// <summary>Automatic settings for one app's windows.</summary>
+    public sealed class WindowRule : Observable
+    {
+        string _process = "";
+        int _opacity = 100;
+        bool _enabled = true, _top, _noTitle;
+        public bool Enabled { get => _enabled; set => Set(ref _enabled, value); }
+        /// <summary>Process name, like "notepad".</summary>
+        public string Process { get => _process; set => Set(ref _process, value); }
+        public int Opacity { get => _opacity; set => Set(ref _opacity, value); }
+        public bool AlwaysOnTop { get => _top; set => Set(ref _top, value); }
+        public bool HideTitleBar { get => _noTitle; set => Set(ref _noTitle, value); }
+    }
+
+    public sealed class WindowLookSettings
+    {
+        /// <summary>A colored outline around the window you're using.</summary>
+        public bool ActiveBorder { get; set; }
+        public string BorderColor { get; set; } = "#4C9EFF";
+        public int BorderThickness { get; set; } = 3;
+        public bool RulesEnabled { get; set; } = true;
+        public ObservableCollection<WindowRule> Rules { get; set; } = new ObservableCollection<WindowRule>();
+        /// <summary>Picture-in-picture window opacity (30–100).</summary>
+        public int PipOpacity { get; set; } = 100;
+    }
+
+    // ======================= Look =======================
+
+    /// <summary>Switch Windows between light and dark (and wallpapers) at set times.</summary>
+    public sealed class ThemeScheduleSettings : Observable
+    {
+        string _lightWall = "", _darkWall = "";
+        public bool Enabled { get; set; }
+        public string LightAt { get; set; } = "07:00";
+        public string DarkAt { get; set; } = "19:30";
+        public bool SwitchApps { get; set; } = true;
+        public bool SwitchSystem { get; set; } = true;
+        public string LightWallpaper { get => _lightWall; set => Set(ref _lightWall, value); }
+        public string DarkWallpaper { get => _darkWall; set => Set(ref _darkWall, value); }
+    }
+
+    /// <summary>Warmer screen colors in the evening, per monitor.</summary>
+    public sealed class NightLightSettings
+    {
+        public bool Enabled { get; set; }
+        /// <summary>0 (off) to 100 (very warm).</summary>
+        public int Warmth { get; set; } = 45;
+        public bool AllDay { get; set; }
+        public string From { get; set; } = "20:30";
+        public string To { get; set; } = "07:00";
+        /// <summary>Per-monitor warmth overrides (device name → 0–100).</summary>
+        public Dictionary<string, int> MonitorWarmth { get; set; } = new Dictionary<string, int>();
+    }
+
+    public sealed class CursorSettings
+    {
+        public bool Highlight { get; set; }
+        public bool ClickRipples { get; set; }
+        public bool ShakeToFind { get; set; }
+        public string Color { get; set; } = "#FFD43B";
+    }
+
+    // ======================= Productivity =======================
+
+    public sealed class ClipboardSettings
+    {
+        public bool Enabled { get; set; }
+        /// <summary>Keep history after restarting (saved in MonitorDeck's folder).</summary>
+        public bool Remember { get; set; }
+        public int MaxItems { get; set; } = 50;
+        public List<string> Pinned { get; set; } = new List<string>();
+    }
+
+    public sealed class TextSnippet : Observable
+    {
+        string _trigger = ";", _text = "";
+        public string Trigger { get => _trigger; set => Set(ref _trigger, value); }
+        public string Text { get => _text; set => Set(ref _text, value); }
+    }
+
+    public sealed class ExpanderSettings
+    {
+        public bool Enabled { get; set; }
+        public ObservableCollection<TextSnippet> Snippets { get; set; } = new ObservableCollection<TextSnippet>();
+    }
+
+    public sealed class KeyRemap : Observable
+    {
+        string _from = "", _to = "";
+        public string From { get => _from; set => Set(ref _from, value); }
+        public string To { get => _to; set => Set(ref _to, value); }
+    }
+
+    public sealed class RemapSettings
+    {
+        public static readonly string[] KeyNames =
+        {
+            "CapsLock", "LeftCtrl", "RightCtrl", "LeftAlt", "RightAlt", "LeftWin", "RightWin", "LeftShift", "RightShift", "Escape", "Tab",
+            "Enter", "Backspace", "Delete", "Insert", "Home", "End", "PageUp", "PageDown", "Up", "Down", "Left", "Right", "Space",
+            "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12", "F13", "F14", "F15", "F16",
+            "PrintScreen", "ScrollLock", "Pause", "Apps", "VolumeUp", "VolumeDown", "VolumeMute", "MediaPlayPause", "MediaNext", "MediaPrevious", "Nothing",
+        };
+        public bool Enabled { get; set; }
+        public ObservableCollection<KeyRemap> Keys { get; set; } = new ObservableCollection<KeyRemap>();
+        /// <summary>Hold Caps Lock: arrows snap windows, 1–9 move to monitor, Space opens the command palette.</summary>
+        public bool CapsLayer { get; set; }
+    }
+
+    public sealed class FocusSettings
+    {
+        public int Minutes { get; set; } = 25;
+        public int BreakMinutes { get; set; } = 5;
+        /// <summary>Process names minimized while focusing (comma separated).</summary>
+        public string BlockedApps { get; set; } = "";
+        public bool DimOtherMonitors { get; set; } = true;
+        public bool HideWidgets { get; set; }
+    }
+
+    // ======================= Hardware =======================
+
+    public sealed class PowerSettings
+    {
+        public bool AutoSwitch { get; set; }
+        public string OnBattery { get; set; } = "";
+        public string PluggedIn { get; set; } = "";
+    }
+
+    // ======================= Dock =======================
+
+    public sealed class DockSettings
+    {
+        public static readonly string[] Edges = { "Bottom", "Left", "Right", "Top" };
+        public bool Enabled { get; set; }
+        public string Edge { get; set; } = "Bottom";
+        public int IconSize { get; set; } = 48;
+        public bool Magnify { get; set; } = true;
+        public bool AutoHide { get; set; } = true;
+        public bool ShowRunning { get; set; } = true;
+        public ObservableCollection<string> Items { get; set; } = new ObservableCollection<string>();
+    }
+
+    // ======================= Scripts, sync, tools =======================
+
+    public sealed class ScriptSettings
+    {
+        public bool Enabled { get; set; } = true;
+        public string Folder { get; set; } = Path.Combine(AppPaths.DataDir, "Scripts");
+    }
+
+    public sealed class SyncSettings
+    {
+        public bool Enabled { get; set; }
+        /// <summary>A folder that another program keeps in sync (OneDrive, Dropbox, a USB drive...).</summary>
+        public string Folder { get; set; } = "";
+        public DateTime LastSync { get; set; }
+    }
+
+    public sealed class ToolsSettings
+    {
+        public string CaptureFolder { get; set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "MonitorDeck");
+        public int GifFps { get; set; } = 12;
+    }
+
+    /// <summary>Everything added in the "ultimate" batch, grouped so it's easy to find in settings.json.</summary>
+    public sealed class ProSettings
+    {
+        public ObservableCollection<SceneConfig> Scenes { get; set; } = new ObservableCollection<SceneConfig>();
+        public WindowLookSettings Windows { get; set; } = new WindowLookSettings();
+        public ThemeScheduleSettings ThemeSchedule { get; set; } = new ThemeScheduleSettings();
+        public NightLightSettings NightLight { get; set; } = new NightLightSettings();
+        public CursorSettings Cursor { get; set; } = new CursorSettings();
+        public ClipboardSettings Clipboard { get; set; } = new ClipboardSettings();
+        public ExpanderSettings Expander { get; set; } = new ExpanderSettings();
+        public RemapSettings Remap { get; set; } = new RemapSettings();
+        public FocusSettings Focus { get; set; } = new FocusSettings();
+        public PowerSettings Power { get; set; } = new PowerSettings();
+        public DockSettings Dock { get; set; } = new DockSettings();
+        public ScriptSettings Scripts { get; set; } = new ScriptSettings();
+        public SyncSettings Sync { get; set; } = new SyncSettings();
+        public ToolsSettings Tools { get; set; } = new ToolsSettings();
+
+        /// <summary>Fills in anything missing (older settings files).</summary>
+        public void Normalize()
+        {
+            Scenes ??= new ObservableCollection<SceneConfig>();
+            foreach (var s in Scenes) s.Apps ??= new ObservableCollection<string>();
+            Windows ??= new WindowLookSettings();
+            Windows.Rules ??= new ObservableCollection<WindowRule>();
+            ThemeSchedule ??= new ThemeScheduleSettings();
+            NightLight ??= new NightLightSettings();
+            NightLight.MonitorWarmth ??= new Dictionary<string, int>();
+            Cursor ??= new CursorSettings();
+            Clipboard ??= new ClipboardSettings();
+            Clipboard.Pinned ??= new List<string>();
+            Expander ??= new ExpanderSettings();
+            Expander.Snippets ??= new ObservableCollection<TextSnippet>();
+            Remap ??= new RemapSettings();
+            Remap.Keys ??= new ObservableCollection<KeyRemap>();
+            Focus ??= new FocusSettings();
+            Power ??= new PowerSettings();
+            Dock ??= new DockSettings();
+            Dock.Items ??= new ObservableCollection<string>();
+            Scripts ??= new ScriptSettings();
+            if (string.IsNullOrWhiteSpace(Scripts.Folder)) Scripts.Folder = Path.Combine(AppPaths.DataDir, "Scripts");
+            Sync ??= new SyncSettings();
+            Tools ??= new ToolsSettings();
+        }
+    }
+}

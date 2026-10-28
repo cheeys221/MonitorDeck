@@ -108,6 +108,57 @@ namespace MonitorDeck.Core
             G("wallpaper.daily", "Wallpaper", "Get today's daily wallpaper", _ => e.WallpaperExtras.RefreshDaily(true));
             G("app.check-updates", "MonitorDeck", "Check for updates", _ => e.Updater.Check(true));
 
+            // Scenes and scripts
+            G("scene.apply", "Scenes", "Apply a scene", name => e.Scenes.Apply(name), "Scene name");
+            G("script.run", "Scripts", "Run a script", name => Scripts.Run(name), "Script name (file name without the extension)");
+
+            // Windows
+            W2("win.pip", "Window", "Picture-in-picture (toggle)", h => UI.PipWindow.Toggle(h, e.Settings.Pro.Windows.PipOpacity));
+            W2("win.tab-with-previous", "Window", "Put in a tab group with the previous window", h => e.Tabs.TabWithPrevious(h));
+            W2("win.untab", "Window", "Take out of its tab group", h => e.Tabs.Ungroup(h));
+
+            // Sound
+            G("audio.next-output", "Sound", "Switch to the next speakers / headphones", _ => { var n = AudioCenter.CycleOutput(); if (n.Length > 0) UI.Toast.Show("", n); });
+            G("audio.mic-toggle", "Sound", "Mute / unmute the microphone", _ =>
+            {
+                var m = AudioCenter.ToggleMic();
+                if (m != null) UI.Toast.Show(m.Value ? "" : "", m.Value ? "Microphone muted" : "Microphone on");
+            });
+            G("audio.open", "Sound", "Open the sound panel", _ => { var f = new UI.AudioFlyout(); f.ShowCentered(Monitors.FromCursor(), 0.3); });
+
+            // System
+            G("system.dark-toggle", "System", "Switch Windows between light and dark", _ => WindowsTheme.Toggle());
+            G("system.wifi-toggle", "System", "Wi-Fi on / off", _ => Radios.Toggle(Windows.Devices.Radios.RadioKind.WiFi));
+            G("system.bluetooth-toggle", "System", "Bluetooth on / off", _ => Radios.Toggle(Windows.Devices.Radios.RadioKind.Bluetooth));
+            G("system.power-plan-next", "System", "Switch to the next power plan", _ => { var n = PowerPlans.Cycle(); if (n.Length > 0) UI.Toast.Show("", "Power plan: " + n); });
+            G("system.power-plan", "System", "Use a power plan", name => PowerPlans.Activate(name), "Power plan name, e.g. Balanced");
+            G("quick.open", "System", "Open quick settings", _ => { var f = new UI.QuickTogglesFlyout(e); f.ShowCentered(Monitors.FromCursor(), 0.3); });
+            G("nightlight.toggle", "Displays", "Night light on / off", _ => e.NightLight.Toggle());
+            G("monitor.input", "Displays", "Switch a monitor's input", arg =>
+            {
+                // "2:HDMI 1" = monitor 2 to HDMI 1
+                var parts = (arg ?? "").Split(':');
+                if (parts.Length != 2 || !int.TryParse(parts[0], out int n)) return;
+                var mon = Monitors.GetAll().FirstOrDefault(x => x.Number == n);
+                var input = Brightness.Inputs.FirstOrDefault(x => string.Equals(x.Name, parts[1].Trim(), StringComparison.OrdinalIgnoreCase));
+                if (mon != null && input.Name != null) Brightness.SetInput(mon, input.Code);
+            }, "Monitor number and input, e.g. 2:HDMI 1");
+
+            // Focus
+            G("focus.toggle", "Focus", "Start / stop focus mode", _ => e.Focus.Toggle());
+
+            // Screen tools
+            G("tools.screenshot", "Tools", "Screenshot an area (with markup)", _ => UI.ScreenTools.Start(e, UI.ScreenTools.Mode.Screenshot));
+            G("tools.textgrab", "Tools", "Copy text from an area of the screen", _ => UI.ScreenTools.Start(e, UI.ScreenTools.Mode.TextGrab));
+            G("tools.gif", "Tools", "Record an area to a GIF", _ => UI.ScreenTools.Start(e, UI.ScreenTools.Mode.Gif));
+            G("tools.eyedropper", "Tools", "Pick a color from the screen", _ => UI.ZoomLens.Open(true));
+            G("tools.magnifier", "Tools", "Magnifier", _ => UI.ZoomLens.Open(false));
+            G("tools.ruler", "Tools", "Measure on screen (ruler)", _ => UI.ScreenRuler.Open());
+
+            // Clipboard
+            l.Add(new AppAction("clipboard.open", "Clipboard", "Open clipboard history", (h, _) => e.Clipboard.Open(h), false));
+            l.Add(new AppAction("clipboard.paste-plain", "Clipboard", "Paste as plain text", (h, _) => e.Clipboard.PastePlain(WindowUtil.ResolveTarget(h)), false));
+
             All = l;
             _byId = l.ToDictionary(a => a.Id);
         }

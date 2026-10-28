@@ -499,6 +499,119 @@ namespace MonitorDeck.UI.Widgets
         public override void Tick(SystemStats s, DateTime now) => Show();
     }
 
+    // ======================= Folder box =======================
+
+    /// <summary>
+    /// A labeled box on the desktop that shows a folder's files. Drop files on it to move them in (copy if
+    /// they're on another drive); double-click a file to open it.
+    /// </summary>
+    sealed class FolderBoxView : WidgetView
+    {
+        WrapPanel _grid;
+        System.IO.FileSystemWatcher _watch;
+        string Folder => string.IsNullOrWhiteSpace(C.Path) ? System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Box") : C.Path;
+
+        protected override void Build()
+        {
+            try { System.IO.Directory.CreateDirectory(Folder); } catch { }
+            var dock = new DockPanel { MinWidth = 220, MinHeight = 120 };
+            var head = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
+            var open = WidgetButtons.Make("", 24, Dim, () => Shell.Open(Folder), "Open the folder");
+            DockPanel.SetDock(open, Dock.Right);
+            head.Children.Add(open);
+            head.Children.Add(Caption(string.IsNullOrWhiteSpace(C.Title) ? System.IO.Path.GetFileName(Folder) : C.Title));
+            DockPanel.SetDock(head, Dock.Top);
+            dock.Children.Add(head);
+            _grid = new WrapPanel();
+            dock.Children.Add(new ScrollViewer { Content = _grid, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+            Root = dock;
+            Render();
+            dock.Loaded += (s, e) =>
+            {
+                var w = Window.GetWindow(dock);
+                if (w == null) return;
+                w.Drop -= OnDrop;
+                w.Drop += OnDrop;
+            };
+            try
+            {
+                _watch = new System.IO.FileSystemWatcher(Folder) { EnableRaisingEvents = true };
+                void Changed() => Application.Current?.Dispatcher.BeginInvoke(new Action(Render));
+                _watch.Created += (s, e) => Changed();
+                _watch.Deleted += (s, e) => Changed();
+                _watch.Renamed += (s, e) => Changed();
+            }
+            catch { }
+        }
+
+        void OnDrop(object sender, DragEventArgs e)
+        {
+            if (e.Data.GetData(DataFormats.FileDrop) is not string[] files) return;
+            foreach (var f in files)
+            {
+                try
+                {
+                    var dest = System.IO.Path.Combine(Folder, System.IO.Path.GetFileName(f.TrimEnd('\\')));
+                    if (string.Equals(System.IO.Path.GetFullPath(f), System.IO.Path.GetFullPath(dest), StringComparison.OrdinalIgnoreCase) || System.IO.File.Exists(dest) || System.IO.Directory.Exists(dest)) continue;
+                    bool sameDrive = string.Equals(System.IO.Path.GetPathRoot(f), System.IO.Path.GetPathRoot(Folder), StringComparison.OrdinalIgnoreCase);
+                    if (System.IO.Directory.Exists(f)) { if (sameDrive) System.IO.Directory.Move(f, dest); }
+                    else if (sameDrive) System.IO.File.Move(f, dest);
+                    else System.IO.File.Copy(f, dest);
+                }
+                catch (Exception ex) { Log.Error(ex, "Folder box drop"); }
+            }
+            Render();
+        }
+
+        void Render()
+        {
+            _grid.Children.Clear();
+            string[] entries;
+            try { entries = System.IO.Directory.GetFileSystemEntries(Folder).OrderBy(x => !System.IO.Directory.Exists(x)).ThenBy(x => x).Take(80).ToArray(); }
+            catch { entries = Array.Empty<string>(); }
+            foreach (var path in entries)
+            {
+                var p = path;
+                var stack = new StackPanel { Width = 74 };
+                var icon = Shell.Icon(p, 48);
+                if (icon != null) stack.Children.Add(new Image { Source = icon, Width = 34, Height = 34, HorizontalAlignment = HorizontalAlignment.Center });
+                var name = Text(System.IO.Path.GetFileNameWithoutExtension(p.TrimEnd('\\')), 11.5, Fore, null, new FontFamily("Segoe UI"));
+                name.TextAlignment = TextAlignment.Center;
+                name.TextTrimming = TextTrimming.CharacterEllipsis;
+                name.Margin = new Thickness(0, 4, 0, 0);
+                stack.Children.Add(name);
+                var tile = new Border { Child = stack, Padding = new Thickness(2, 6, 2, 6), Margin = new Thickness(2), CornerRadius = new CornerRadius(8), Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = p };
+                var hover = Frozen(Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF));
+                tile.MouseEnter += (s, e) => tile.Background = hover;
+                tile.MouseLeave += (s, e) => tile.Background = Brushes.Transparent;
+                tile.MouseLeftButtonDown += (s, e) => { if (e.ClickCount == 2) { Shell.Open(p); e.Handled = true; } };
+                tile.MouseRightButtonUp += (s, e) =>
+                {
+                    var menu = Menus.New(Menus.Header(icon, System.IO.Path.GetFileName(p), null));
+                    menu.Items.Add(Menus.Item("Open", Menus.NewWindow, () => Shell.Open(p)));
+                    menu.Items.Add(Menus.Item("Show in folder", "", () => Shell.ShowInFolder(p)));
+                    menu.IsOpen = true;
+                    e.Handled = true;
+                };
+                _grid.Children.Add(tile);
+            }
+            if (entries.Length == 0)
+            {
+                var hint = Text("Drop files here to keep them in this box", 12.5, Dim, null, new FontFamily("Segoe UI"));
+                hint.Margin = new Thickness(4, 10, 4, 10);
+                _grid.Children.Add(hint);
+            }
+        }
+
+        public override void FitToBox()
+        {
+            base.FitToBox();
+            Root.Height = double.NaN;
+        }
+
+        public override void Dispose() => _watch?.Dispose();
+    }
+
     // ======================= World clock =======================
 
     sealed class WorldClockView : WidgetView

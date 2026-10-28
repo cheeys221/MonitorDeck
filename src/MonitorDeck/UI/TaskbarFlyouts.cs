@@ -255,6 +255,24 @@ namespace MonitorDeck.UI
                 _engine.ApplyDisplaySettingsWithConfirm(() => DisplayConfig.Apply(all), null);
             };
             root.Children.Add(apply);
+
+            // Input source (HDMI, DisplayPort...) over DDC/CI. The monitor then shows that device instead.
+            root.Children.Add(Label("Input", 12, AppTheme.Dim));
+            ((FrameworkElement)root.Children[root.Children.Count - 1]).Margin = new Thickness(0, 14, 0, 4);
+            var inputs = new WrapPanel();
+            foreach (var (name, code) in Brightness.Inputs)
+            {
+                var c = code;
+                var tile = Tile(Label(name, 12), () =>
+                {
+                    if (MessageBox.Show($"Switch {m.Label} to {name}? It will show that device instead of this PC.", "MonitorDeck", MessageBoxButton.OKCancel) == MessageBoxResult.OK)
+                        Brightness.SetInput(m, c);
+                }, new Thickness(10, 5, 10, 5));
+                tile.Margin = new Thickness(0, 0, 6, 6);
+                tile.Background = AppTheme.Hover;
+                inputs.Children.Add(tile);
+            }
+            root.Children.Add(inputs);
             Content = root;
         }
     }

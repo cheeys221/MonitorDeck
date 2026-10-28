@@ -169,6 +169,7 @@ namespace MonitorDeck.Core
                     case "disk":
                         var d = new System.IO.DriveInfo((arg ?? "C").Trim().TrimEnd(':', '\\') + ":\\");
                         return $"{d.AvailableFreeSpace / 1073741824.0:0} GB free";
+                    case "script": return string.IsNullOrWhiteSpace(arg) ? null : Scripts.Output(arg);
                     case "days":
                         if (DateTime.TryParse(arg, out var target)) return ((int)Math.Ceiling((target.Date - now.Date).TotalDays)).ToString();
                         return null;

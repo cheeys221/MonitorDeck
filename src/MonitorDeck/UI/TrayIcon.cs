@@ -60,6 +60,28 @@ namespace MonitorDeck.UI
             if (displays.Items.Count == 0) displays.Items.Add(new System.Windows.Controls.MenuItem { Header = "None saved", IsEnabled = false });
             m.Add(displays);
 
+            if (_engine.Settings.Pro.Scenes.Count > 0)
+            {
+                var scenes = Menus.Submenu("Scenes", "");
+                foreach (var sc in _engine.Settings.Pro.Scenes.ToList())
+                {
+                    var name = sc.Name;
+                    scenes.Items.Add(Menus.Item(name, "", () => _engine.Scenes.Apply(name)));
+                }
+                m.Add(scenes);
+            }
+
+            var tools = Menus.Submenu("Screen tools", "");
+            tools.Items.Add(Menus.Item("Screenshot", "", () => ScreenTools.Start(_engine, ScreenTools.Mode.Screenshot), "Ctrl+Alt+Shift+S"));
+            tools.Items.Add(Menus.Item("Copy text from screen", "", () => ScreenTools.Start(_engine, ScreenTools.Mode.TextGrab), "Ctrl+Alt+Shift+T"));
+            tools.Items.Add(Menus.Item("Record a GIF", "", () => ScreenTools.Start(_engine, ScreenTools.Mode.Gif)));
+            tools.Items.Add(Menus.Item("Color picker", "", () => ZoomLens.Open(true), "Ctrl+Alt+Shift+C"));
+            tools.Items.Add(Menus.Item("Magnifier", "", () => ZoomLens.Open(false)));
+            tools.Items.Add(Menus.Item("Ruler", "", ScreenRuler.Open));
+            m.Add(tools);
+            m.Add(Menus.Toggle("Focus mode", "", _engine.Focus.IsRunning, () => _engine.Focus.Toggle()));
+            m.Add(Menus.Toggle("Night light", "", _engine.NightLight.IsOn, () => _engine.NightLight.Toggle()));
+
             var widgets = Menus.Submenu("Add a desktop widget", "");
             foreach (var type in Core.WidgetConfig.Types)
             {

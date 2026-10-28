@@ -34,6 +34,22 @@ namespace MonitorDeck.Core
         public UI.AltTabHook AltTab { get; }
         public WallpaperExtrasManager WallpaperExtras { get; }
         public Updater Updater { get; }
+        public SceneManager Scenes { get; }
+        public PowerAutoSwitch PowerAuto { get; } = new PowerAutoSwitch();
+        public ThemeScheduler ThemeSchedule { get; } = new ThemeScheduler();
+        public UI.WindowRulesManager Rules { get; } = new UI.WindowRulesManager();
+        public UI.ActiveBorder Border { get; } = new UI.ActiveBorder();
+        public UI.TabGroups Tabs { get; } = new UI.TabGroups();
+        public KeyboardHub Keyboard { get; }
+        public UI.ClipboardManager Clipboard { get; }
+        public NightLight NightLight { get; } = new NightLight();
+        public UI.CursorEffects Cursor { get; } = new UI.CursorEffects();
+        public FocusMode Focus { get; }
+        public SettingsSync Sync { get; }
+        UI.DockBar _dock;
+
+        /// <summary>A short on-screen message.</summary>
+        public void Notify(string text) => UI.Toast.Show("", text);
         public List<string> LastHotkeyFailures { get; private set; } = new List<string>();
 
         public Engine()
@@ -47,6 +63,11 @@ namespace MonitorDeck.Core
             AltTab = new UI.AltTabHook(this);
             WallpaperExtras = new WallpaperExtrasManager(this);
             Updater = new Updater(this);
+            Scenes = new SceneManager(this);
+            Keyboard = new KeyboardHub(this);
+            Clipboard = new UI.ClipboardManager(this);
+            Focus = new FocusMode(this);
+            Sync = new SettingsSync(this);
             Triggers = new TriggerEngine(this);
             _displayChangeDebounce.Tick += (s, e) => { _displayChangeDebounce.Stop(); OnDisplaysChanged(); };
         }
@@ -66,6 +87,9 @@ namespace MonitorDeck.Core
             {
                 Memory.Remember(h);
                 WallpaperExtras.OnForeground(h);
+                Border.OnForeground(h);
+                Tabs.OnForeground(h);
+                Focus.Block(h);
                 Fader.OnForeground(h);
                 TitleBar.OnForeground(h);
                 Taskbars.OnForeground(h);
@@ -82,11 +106,11 @@ namespace MonitorDeck.Core
                 Taskbars.RequestRefresh();
             });
             Events.MinimizeChanged += h => Safe(() => { TitleBar.OnForeground(Win32.GetForegroundWindow()); Taskbars.RequestRefresh(); });
-            Events.Shown += h => Safe(() => { Taskbars.OnWindowShown(h); Memory.OnShown(h); Triggers.OnShown(h); Taskbars.RequestRefresh(); });
+            Events.Shown += h => Safe(() => { Taskbars.OnWindowShown(h); Memory.OnShown(h); Rules.OnShown(h); Focus.Block(h); Triggers.OnShown(h); Taskbars.RequestRefresh(); });
             Events.Hidden += h => Safe(() => Taskbars.RequestRefresh());
-            Events.Destroyed += h => Safe(() => { Memory.OnDestroyed(h); Triggers.OnDestroyed(h); Taskbars.RequestRefresh(); });
+            Events.Destroyed += h => Safe(() => { Memory.OnDestroyed(h); Rules.OnDestroyed(h); Tabs.OnDestroyed(h); Triggers.OnDestroyed(h); Taskbars.RequestRefresh(); });
             Events.NameChanged += h => Safe(() => Taskbars.RequestRefresh());
-            Events.LocationChanged += h => Safe(() => { TitleBar.OnLocationChanged(h); Fader.OnLocationChanged(h); });
+            Events.LocationChanged += h => Safe(() => { TitleBar.OnLocationChanged(h); Fader.OnLocationChanged(h); Border.OnLocationChanged(h); Tabs.OnLocationChanged(h); });
 
             _tray = new TrayIcon(this);
             Microsoft.Win32.SystemEvents.DisplaySettingsChanged += OnSystemDisplaySettingsChanged;
@@ -95,6 +119,10 @@ namespace MonitorDeck.Core
             ApplySettings();
             if (Settings.Wallpaper.Enabled) Wallpaper.Apply(false);
             Triggers.OnGlobalEvent(TriggerRule.WhenAppStarts);
+            // Offer settings saved on another PC (sync folder) once everything is up.
+            var syncCheck = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+            syncCheck.Tick += (s, e) => { syncCheck.Stop(); Safe(Sync.CheckForNewer); };
+            syncCheck.Start();
         }
 
         int _monitorCount;
@@ -120,6 +148,7 @@ namespace MonitorDeck.Core
             AltTab.Configure(Settings.Switcher);
             WallpaperExtras.Configure(Settings.WallpaperExtras);
             Updater.Configure(Settings.General);
+            ApplyPro();
             Snapper.Settings = Settings.Snap;
             Fader.Configure(Settings.Fade);
             Wallpaper.Configure(Settings.Wallpaper);
@@ -157,6 +186,15 @@ namespace MonitorDeck.Core
             ("updates", new { Settings.General.AutoUpdate, Settings.General.UpdateRepo }, () => Updater.Configure(Settings.General)),
             ("startup", Settings.StartWithWindows, () => StartupManager.Set(Settings.StartWithWindows)),
             ("triggers", new { Settings.TriggersEnabled, Settings.Triggers }, () => Triggers.Prime()),
+            ("power", Settings.Pro.Power, () => PowerAuto.Configure(Settings.Pro.Power)),
+            ("themeSchedule", Settings.Pro.ThemeSchedule, () => ThemeSchedule.Configure(Settings.Pro.ThemeSchedule)),
+            ("windowLook", Settings.Pro.Windows, () => { Rules.Configure(Settings.Pro.Windows); Border.Configure(Settings.Pro.Windows); UpdateLocationTracking(); }),
+            ("keyboard", new { Settings.Pro.Expander, Settings.Pro.Remap }, () => Keyboard.Configure(Settings.Pro.Expander, Settings.Pro.Remap)),
+            ("clipboard", new { Settings.Pro.Clipboard.Enabled, Settings.Pro.Clipboard.Remember, Settings.Pro.Clipboard.MaxItems }, () => Clipboard.Configure(Settings.Pro.Clipboard)),
+            ("nightLight", Settings.Pro.NightLight, () => NightLight.Configure(Settings.Pro.NightLight)),
+            ("cursor", Settings.Pro.Cursor, () => Cursor.Configure(Settings.Pro.Cursor)),
+            ("dock", Settings.Pro.Dock, ConfigureDock),
+            ("scripts", Settings.Pro.Scripts, () => Scripts.Settings = Settings.Pro.Scripts),
         };
 
         static string Snap(object o)
@@ -233,7 +271,7 @@ namespace MonitorDeck.Core
 
         public void Save()
         {
-            try { SettingsStore.Save(Settings); }
+            try { SettingsStore.Save(Settings); Sync?.Push(); }
             catch (Exception ex) { Log.Error(ex, "Saving settings"); MessageBox.Show("Couldn't save settings: " + ex.Message, "MonitorDeck"); }
         }
 
@@ -254,7 +292,33 @@ namespace MonitorDeck.Core
 
         /// <summary>Window-move events are chatty, so only listen while a feature needs them.</summary>
         public void UpdateLocationTracking() =>
-            Events.SetLocationTracking(TitleBar.IsOn || Fader.NeedsLocationTracking);
+            Events.SetLocationTracking(TitleBar.IsOn || Fader.NeedsLocationTracking || Border.NeedsLocationTracking || Tabs.Any);
+
+        /// <summary>Starts or stops the "pro" features to match the settings.</summary>
+        void ApplyPro()
+        {
+            var p = Settings.Pro;
+            Scripts.Settings = p.Scripts;
+            Safe(() => PowerAuto.Configure(p.Power));
+            Safe(() => ThemeSchedule.Configure(p.ThemeSchedule));
+            Safe(() => Rules.Configure(p.Windows));
+            Safe(() => Border.Configure(p.Windows));
+            Safe(() => Keyboard.Configure(p.Expander, p.Remap));
+            Safe(() => Clipboard.Configure(p.Clipboard));
+            Safe(() => NightLight.Configure(p.NightLight));
+            Safe(() => Cursor.Configure(p.Cursor));
+            Safe(ConfigureDock);
+            if (Events != null) UpdateLocationTracking();
+        }
+
+        void ConfigureDock()
+        {
+            _dock?.Close();
+            _dock = null;
+            if (!Settings.Pro.Dock.Enabled) return;
+            _dock = new UI.DockBar(this, Settings.Pro.Dock);
+            _dock.ShowDock();
+        }
 
         // ---- quick on/off switches (hotkey functions) ----
 
@@ -395,6 +459,14 @@ namespace MonitorDeck.Core
             Safe(() => Taskbars.Dispose());
             Safe(() => Widgets.Dispose());
             Safe(() => AltTab.Dispose());
+            Safe(() => NightLight.Dispose()); // put normal screen colors back
+            Safe(() => Cursor.Dispose());
+            Safe(() => Keyboard.Dispose());
+            Safe(() => Clipboard.Dispose());
+            Safe(() => Tabs.Dispose());
+            Safe(() => Border.Dispose());
+            Safe(() => Focus.Stop());
+            Safe(() => _dock?.Close());
             Safe(() => WallpaperExtras.Dispose());
             Safe(() => Fader.Configure(new FadeSettings()));
             Safe(() => TitleBar.Close());

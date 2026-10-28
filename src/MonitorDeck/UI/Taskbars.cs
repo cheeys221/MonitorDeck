@@ -581,6 +581,9 @@ namespace MonitorDeck.UI
                 var host = MakeHoverHost(_system, null, () => Win32.PressKeys((byte)Win32.VK_LWIN, (byte)'A'));
                 host.Padding = Vertical ? new Thickness(0, 4, 0, 4) : new Thickness(6, 0, 6, 0);
                 host.MouseWheel += (s, e) => { Win32.PressKeys(e.Delta > 0 ? (byte)0xAF : (byte)0xAE); UpdateStatus(); };
+                // The speaker icon opens MonitorDeck's sound panel (outputs, per-app volume, mic).
+                _volGlyph.Background = Brushes.Transparent;
+                _volGlyph.MouseLeftButtonUp += (s, e) => { ToggleFlyout(host, () => new AudioFlyout()); e.Handled = true; };
                 DockPanel.SetDock(host, tail);
                 dock.Children.Add(host);
                 _statusTimer.Tick += (s, e) => UpdateStatus();
@@ -871,6 +874,14 @@ namespace MonitorDeck.UI
             {
                 var b = MakeHoverHost(Glyph("", 14, TextBrush), "Resolution and refresh rate", null);
                 b.MouseLeftButtonUp += (s, e) => { ToggleFlyout(b, () => new ResolutionFlyout(_manager.Engine, _monitor)); e.Handled = true; };
+                if (Vertical) b.Height = 34; else b.Width = 34;
+                DockPanel.SetDock(b, tail);
+                dock.Children.Add(b);
+            }
+            if (_s.ShowQuickToggles)
+            {
+                var b = MakeHoverHost(Glyph("", 14, TextBrush), "Quick settings (Wi-Fi, Bluetooth, dark mode, night light, focus…)", null);
+                b.MouseLeftButtonUp += (s, e) => { ToggleFlyout(b, () => new QuickTogglesFlyout(_manager.Engine)); e.Handled = true; };
                 if (Vertical) b.Height = 34; else b.Width = 34;
                 DockPanel.SetDock(b, tail);
                 dock.Children.Add(b);

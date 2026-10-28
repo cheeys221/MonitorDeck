@@ -240,6 +240,28 @@ namespace MonitorDeck.Core
             });
         }
 
+        // ---- monitor input source (DDC/CI code 0x60) ----
+
+        [DllImport("dxva2.dll")] static extern bool SetVCPFeature(IntPtr h, byte code, uint value);
+        [DllImport("dxva2.dll")] static extern bool GetVCPFeatureAndVCPFeatureReply(IntPtr h, byte code, IntPtr type, out uint current, out uint max);
+
+        /// <summary>Standard input codes. (A few monitors use their own numbers; those may not respond.)</summary>
+        public static readonly (string Name, uint Code)[] Inputs =
+        {
+            ("HDMI 1", 0x11), ("HDMI 2", 0x12), ("DisplayPort 1", 0x0F), ("DisplayPort 2", 0x10), ("USB-C", 0x1B), ("DVI", 0x03), ("VGA", 0x01),
+        };
+
+        public static uint? CurrentInput(MonitorInfo m)
+        {
+            uint? result = null;
+            lock (Gate) WithPhysical(m.Handle, h => { if (GetVCPFeatureAndVCPFeatureReply(h, 0x60, IntPtr.Zero, out uint cur, out _)) result = cur & 0xFF; });
+            return result;
+        }
+
+        /// <summary>Switches a monitor to another input (it will show that device instead of this PC).</summary>
+        public static void SetInput(MonitorInfo m, uint code) =>
+            Task.Run(() => { lock (Gate) WithPhysical(m.Handle, h => SetVCPFeature(h, 0x60, code)); });
+
         public static void StepAll(int delta) => Task.Run(() => { foreach (var s in Read().Where(x => x.Supported)) Set(s, s.Value + delta); });
 
         static void WithPhysical(IntPtr hmon, Action<IntPtr> use)

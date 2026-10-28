@@ -46,6 +46,9 @@
                     <ListBoxItem Content="Taskbars" Tag="PageTaskbars"/>
                     <ListBoxItem Content="Start menu" Tag="PageStart"/>
                     <ListBoxItem Content="Desktop widgets" Tag="PageWidgets"/>
+                    <ListBoxItem Content="Scenes" Tag="PageScenes"/>
+                    <ListBoxItem Content="Tools" Tag="PageTools"/>
+                    <ListBoxItem Content="Look &amp; feel" Tag="PageLook"/>
                     <ListBoxItem Content="Mouse" Tag="PageMouse"/>
                     <ListBoxItem Content="Triggers" Tag="PageTriggers"/>
                     <ListBoxItem Content="General" Tag="PageGeneral"/>
@@ -645,6 +648,8 @@
                                 <CheckBox Content="Virtual desktop buttons (switch desktops, add a new one)" IsChecked="{Binding Taskbar.ShowDesktops}"/>
                                 <CheckBox Content="Brightness button (sliders for each monitor, scroll to change)" IsChecked="{Binding Taskbar.ShowBrightness}"/>
                                 <CheckBox Content="Resolution button (resolution, refresh rate and orientation)" IsChecked="{Binding Taskbar.ShowResolution}"/>
+                                <CheckBox Content="Quick settings button (Wi-Fi, Bluetooth, dark mode, night light, focus, power plan)" IsChecked="{Binding Taskbar.ShowQuickToggles}"/>
+                                <TextBlock Style="{StaticResource Sub}" Margin="0,6,0,0" Text="Tip: click the speaker icon on the taskbar for the sound panel: switch speakers and headphones, set each app's volume and mute the mic."/>
                                 <CheckBox Content="Show recent files on each app's right-click menu" IsChecked="{Binding Taskbar.JumpLists}"/>
                                 <CheckBox Content="Only show windows on the current virtual desktop" IsChecked="{Binding Taskbar.OnlyCurrentDesktop}"/>
                             </StackPanel>
@@ -1050,6 +1055,358 @@
                         </Border>
                     </StackPanel>
 
+                    <!-- ===================== SCENES ===================== -->
+                    <StackPanel x:Name="PageScenes" Style="{StaticResource Page}">
+                        <TextBlock Text="Scenes" Style="{StaticResource H1}"/>
+                        <TextBlock Style="{StaticResource Sub}" Text="A scene sets up a whole mode in one go: opens apps, puts windows in place, and switches wallpaper, widgets, fading, brightness, power plan, sound output, light/dark and focus mode. Run a scene from the tray menu, the command palette, or a hotkey. To switch automatically (when a game starts, when a monitor is plugged in…), add a trigger with the action &quot;Scenes: Apply a scene&quot;."/>
+                        <Border Style="{StaticResource Card}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="220"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <ListBox x:Name="SceneList" ItemsSource="{Binding Pro.Scenes}" DisplayMemberPath="Name" MinHeight="120" MaxHeight="420" SelectionChanged="SceneList_SelectionChanged"/>
+                                    <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                        <Button Content="Add" Click="SceneAdd_Click"/>
+                                        <Button Content="Remove" Margin="8,0,0,0" Click="SceneRemove_Click"/>
+                                    </StackPanel>
+                                </StackPanel>
+                                <TextBlock x:Name="SceneEmpty" Grid.Column="1" Margin="24,20,0,0" Style="{StaticResource Sub}" Text="Add a scene, or pick one on the left to change it."/>
+                                <StackPanel x:Name="SceneEditor" Grid.Column="1" Margin="24,0,0,0" Visibility="Collapsed" DataContext="{Binding SelectedItem, ElementName=SceneList}">
+                                    <DockPanel>
+                                        <Button DockPanel.Dock="Right" Content="Apply now" Style="{StaticResource AccentButton}" VerticalAlignment="Bottom" Click="SceneApply_Click"/>
+                                        <StackPanel>
+                                            <TextBlock Text="Name" Style="{StaticResource Label}"/>
+                                            <TextBox Width="260" HorizontalAlignment="Left" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <TextBlock Text="Open these apps, files or links" Style="{StaticResource Label}" Margin="0,14,0,4"/>
+                                    <ListBox x:Name="SceneApps" ItemsSource="{Binding Apps}" MinHeight="40" MaxHeight="130" Width="460" HorizontalAlignment="Left"/>
+                                    <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                        <ComboBox x:Name="SceneAppPicker" Width="240" IsEditable="True"/>
+                                        <Button Content="Add app" Margin="8,0,0,0" Click="SceneAppAdd_Click"/>
+                                        <Button Content="Add file…" Margin="8,0,0,0" Click="SceneAppFile_Click"/>
+                                        <Button Content="Remove" Margin="8,0,0,0" Click="SceneAppRemove_Click"/>
+                                    </StackPanel>
+                                    <WrapPanel Margin="0,14,0,0">
+                                        <StackPanel Margin="0,0,14,10">
+                                            <TextBlock Text="Window layout to restore" Style="{StaticResource Label}"/>
+                                            <ComboBox Width="200" IsEditable="True" Text="{Binding WindowLayout, UpdateSourceTrigger=LostFocus}" ItemsSource="{Binding WindowLayoutNames, RelativeSource={RelativeSource AncestorType=Window}}"/>
+                                        </StackPanel>
+                                        <StackPanel Margin="0,0,14,10">
+                                            <TextBlock Text="Widget page" Style="{StaticResource Label}"/>
+                                            <ComboBox Width="160" IsEditable="True" Text="{Binding WidgetPage, UpdateSourceTrigger=LostFocus}" ItemsSource="{Binding DataContext.Widgets.Pages, RelativeSource={RelativeSource AncestorType=Window}}"/>
+                                        </StackPanel>
+                                        <StackPanel Margin="0,0,14,10">
+                                            <TextBlock Text="Monitor fading" Style="{StaticResource Label}"/>
+                                            <ComboBox Width="140" SelectedItem="{Binding Fading}" ItemsSource="{Binding SceneOnOff, RelativeSource={RelativeSource AncestorType=Window}}"/>
+                                        </StackPanel>
+                                        <StackPanel Margin="0,0,14,10">
+                                            <TextBlock Text="Light or dark" Style="{StaticResource Label}"/>
+                                            <ComboBox Width="140" SelectedItem="{Binding Theme}" ItemsSource="{Binding SceneThemes, RelativeSource={RelativeSource AncestorType=Window}}"/>
+                                        </StackPanel>
+                                        <StackPanel Margin="0,0,14,10">
+                                            <TextBlock Text="Focus mode" Style="{StaticResource Label}"/>
+                                            <ComboBox Width="140" SelectedItem="{Binding FocusMode}" ItemsSource="{Binding SceneOnOff, RelativeSource={RelativeSource AncestorType=Window}}"/>
+                                        </StackPanel>
+                                        <StackPanel Margin="0,0,14,10">
+                                            <TextBlock Text="Power plan" Style="{StaticResource Label}"/>
+                                            <ComboBox Width="180" IsEditable="True" Text="{Binding PowerPlan, UpdateSourceTrigger=LostFocus}" ItemsSource="{Binding PowerPlanNames, RelativeSource={RelativeSource AncestorType=Window}}"/>
+                                        </StackPanel>
+                                        <StackPanel Margin="0,0,14,10">
+                                            <TextBlock Text="Sound output" Style="{StaticResource Label}"/>
+                                            <ComboBox Width="240" IsEditable="True" Text="{Binding AudioDevice, UpdateSourceTrigger=LostFocus}" ItemsSource="{Binding AudioOutputNames, RelativeSource={RelativeSource AncestorType=Window}}"/>
+                                        </StackPanel>
+                                    </WrapPanel>
+                                    <TextBlock Text="Wallpaper (picture on every monitor)" Style="{StaticResource Label}"/>
+                                    <DockPanel Width="460" HorizontalAlignment="Left">
+                                        <Button DockPanel.Dock="Right" Content="Browse…" Margin="8,0,0,0" Click="SceneWallpaper_Click"/>
+                                        <TextBox Text="{Binding Wallpaper, UpdateSourceTrigger=PropertyChanged}"/>
+                                    </DockPanel>
+                                    <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                                        <TextBlock Text="Brightness" VerticalAlignment="Center" Width="100"/>
+                                        <Slider x:Name="SceneBright" Width="240" Minimum="-1" Maximum="100" IsSnapToTickEnabled="True" TickFrequency="1" Value="{Binding Brightness}" VerticalAlignment="Center"/>
+                                        <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" Text="{Binding Value, ElementName=SceneBright, StringFormat='{}{0:0}  (-1 = leave as is)'}"/>
+                                    </StackPanel>
+                                    <CheckBox Content="Minimize everything else first" IsChecked="{Binding MinimizeOthers}" Margin="0,10,0,0"/>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- ===================== TOOLS ===================== -->
+                    <StackPanel x:Name="PageTools" Style="{StaticResource Page}">
+                        <TextBlock Text="Tools" Style="{StaticResource H1}"/>
+                        <TextBlock Style="{StaticResource Sub}" Text="Screen tools, clipboard history, text shortcuts, key remapping, focus mode, the dock and your own scripts. Each one can also go on a hotkey (Hotkeys page) or in the command palette."/>
+
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Text="Screen tools" Style="{StaticResource H2}"/>
+                                <WrapPanel>
+                                    <Button Content="Screenshot (Ctrl+Alt+Shift+S)" Tag="tools.screenshot" Margin="0,0,8,8" Click="RunTool_Click"/>
+                                    <Button Content="Copy text from screen (Ctrl+Alt+Shift+T)" Tag="tools.textgrab" Margin="0,0,8,8" Click="RunTool_Click"/>
+                                    <Button Content="Record a GIF" Tag="tools.gif" Margin="0,0,8,8" Click="RunTool_Click"/>
+                                    <Button Content="Color picker (Ctrl+Alt+Shift+C)" Tag="tools.eyedropper" Margin="0,0,8,8" Click="RunTool_Click"/>
+                                    <Button Content="Magnifier" Tag="tools.magnifier" Margin="0,0,8,8" Click="RunTool_Click"/>
+                                    <Button Content="Ruler" Tag="tools.ruler" Margin="0,0,8,8" Click="RunTool_Click"/>
+                                </WrapPanel>
+                                <TextBlock Text="Save screenshots and recordings in" Style="{StaticResource Label}" Margin="0,6,0,4"/>
+                                <DockPanel Width="520" HorizontalAlignment="Left">
+                                    <Button DockPanel.Dock="Right" Content="Browse…" Margin="8,0,0,0" Click="CaptureFolder_Click"/>
+                                    <TextBox Text="{Binding Pro.Tools.CaptureFolder}"/>
+                                </DockPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                    <TextBlock Text="GIF smoothness" VerticalAlignment="Center" Width="130"/>
+                                    <Slider x:Name="GifFps" Width="200" Minimum="5" Maximum="30" IsSnapToTickEnabled="True" TickFrequency="1" Value="{Binding Pro.Tools.GifFps}" VerticalAlignment="Center"/>
+                                    <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" Text="{Binding Value, ElementName=GifFps, StringFormat='{}{0:0} frames a second'}"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Text="Clipboard history" Style="{StaticResource H2}"/>
+                                <TextBlock Style="{StaticResource Sub}" Text="Keeps the text you copy. Press Ctrl+Alt+V to search it, pin favorites, and paste any of it. &quot;Paste as plain text&quot; drops formatting."/>
+                                <CheckBox Content="Keep clipboard history" IsChecked="{Binding Pro.Clipboard.Enabled}"/>
+                                <CheckBox Content="Remember it after restarting (saved, unencrypted, in MonitorDeck's settings folder on this PC)" IsChecked="{Binding Pro.Clipboard.Remember}"/>
+                                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                    <TextBlock Text="Keep the last" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                    <TextBox Width="60" Text="{Binding Pro.Clipboard.MaxItems}"/>
+                                    <TextBlock Text="items" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Text="Text shortcuts" Style="{StaticResource H2}"/>
+                                <TextBlock Style="{StaticResource Sub}" Text="Type a shortcut anywhere and it turns into the full text, e.g. ;addr → your address. You can use {date}, {time} and {clipboard} in the text. What you type is only watched for these shortcuts and never saved."/>
+                                <CheckBox Content="Expand text shortcuts" IsChecked="{Binding Pro.Expander.Enabled}"/>
+                                <ItemsControl ItemsSource="{Binding Pro.Expander.Snippets}" Margin="0,10,0,0">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <DockPanel Margin="0,0,0,8">
+                                                <TextBox Width="110" Text="{Binding Trigger, UpdateSourceTrigger=PropertyChanged}" ToolTip="Shortcut you type"/>
+                                                <TextBlock Text="→" Margin="10,0" VerticalAlignment="Center"/>
+                                                <Button DockPanel.Dock="Right" Content="Remove" Margin="8,0,0,0" Tag="{Binding}" Click="SnippetRemove_Click"/>
+                                                <TextBox Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MaxWidth="460" HorizontalAlignment="Left" MinWidth="300"/>
+                                            </DockPanel>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <Button Content="Add a shortcut" HorizontalAlignment="Left" Click="SnippetAdd_Click"/>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Text="Keyboard" Style="{StaticResource H2}"/>
+                                <TextBlock Style="{StaticResource Sub}" Text="Make one key act like another (or do nothing). The Caps Lock layer turns Caps Lock into a shortcut key: hold it and press ← → to snap windows to a half, ↑ to maximize, ↓ to minimize, 1–9 to send a window to that monitor, C to center, M to move to the next monitor, Space for the command palette."/>
+                                <CheckBox Content="Use key remapping" IsChecked="{Binding Pro.Remap.Enabled}"/>
+                                <CheckBox Content="Caps Lock layer" IsChecked="{Binding Pro.Remap.CapsLayer}"/>
+                                <ItemsControl ItemsSource="{Binding Pro.Remap.Keys}" Margin="0,10,0,0">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                                <ComboBox Width="160" SelectedItem="{Binding From}" ItemsSource="{Binding RemapKeyNames, RelativeSource={RelativeSource AncestorType=Window}}"/>
+                                                <TextBlock Text="acts as" Margin="10,0" VerticalAlignment="Center"/>
+                                                <ComboBox Width="160" SelectedItem="{Binding To}" ItemsSource="{Binding RemapKeyNames, RelativeSource={RelativeSource AncestorType=Window}}"/>
+                                                <Button Content="Remove" Margin="8,0,0,0" Tag="{Binding}" Click="RemapRemove_Click"/>
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <Button Content="Add a key" HorizontalAlignment="Left" Click="RemapAdd_Click"/>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Text="Focus mode" Style="{StaticResource H2}"/>
+                                <TextBlock Style="{StaticResource Sub}" Text="A focus timer with a break afterwards. While it runs, other monitors dim, the apps you list are minimized if they open, and widgets can hide. A small timer sits at the top of the screen."/>
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="Focus for" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                    <TextBox Width="50" Text="{Binding Pro.Focus.Minutes}"/>
+                                    <TextBlock Text="minutes, then a" VerticalAlignment="Center" Margin="8,0"/>
+                                    <TextBox Width="50" Text="{Binding Pro.Focus.BreakMinutes}"/>
+                                    <TextBlock Text="minute break" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                                </StackPanel>
+                                <TextBlock Text="Pause these apps while focusing (process names, comma separated, e.g. discord, steam)" Style="{StaticResource Label}" Margin="0,10,0,4"/>
+                                <TextBox Width="460" HorizontalAlignment="Left" Text="{Binding Pro.Focus.BlockedApps}"/>
+                                <CheckBox Content="Dim the other monitors" IsChecked="{Binding Pro.Focus.DimOtherMonitors}" Margin="0,8,0,0"/>
+                                <CheckBox Content="Hide desktop widgets" IsChecked="{Binding Pro.Focus.HideWidgets}"/>
+                                <Button Content="Start / stop focus mode" HorizontalAlignment="Left" Margin="0,8,0,0" Tag="focus.toggle" Click="RunTool_Click"/>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Text="Dock" Style="{StaticResource H2}"/>
+                                <TextBlock Style="{StaticResource Sub}" Text="A dock of app icons at an edge of the main screen. Icons grow as you hover; a dot shows open apps. Drop apps or files onto it to add them."/>
+                                <CheckBox Content="Show the dock" IsChecked="{Binding Pro.Dock.Enabled}"/>
+                                <WrapPanel Margin="0,8,0,0">
+                                    <StackPanel Margin="0,0,14,10">
+                                        <TextBlock Text="Edge" Style="{StaticResource Label}"/>
+                                        <ComboBox Width="120" SelectedItem="{Binding Pro.Dock.Edge}" ItemsSource="{Binding DockEdges, RelativeSource={RelativeSource AncestorType=Window}}"/>
+                                    </StackPanel>
+                                    <StackPanel Margin="0,0,14,10">
+                                        <TextBlock Text="Icon size" Style="{StaticResource Label}"/>
+                                        <Slider Width="180" Minimum="24" Maximum="96" IsSnapToTickEnabled="True" TickFrequency="4" Value="{Binding Pro.Dock.IconSize}"/>
+                                    </StackPanel>
+                                </WrapPanel>
+                                <CheckBox Content="Grow icons under the mouse" IsChecked="{Binding Pro.Dock.Magnify}"/>
+                                <CheckBox Content="Tuck away until I touch the edge" IsChecked="{Binding Pro.Dock.AutoHide}"/>
+                                <CheckBox Content="Show a dot under open apps" IsChecked="{Binding Pro.Dock.ShowRunning}"/>
+                                <ListBox x:Name="DockList" ItemsSource="{Binding Pro.Dock.Items}" MinHeight="40" MaxHeight="150" Width="460" HorizontalAlignment="Left" Margin="0,10,0,0"/>
+                                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                    <ComboBox x:Name="DockAppPicker" Width="240" IsEditable="True"/>
+                                    <Button Content="Add app" Margin="8,0,0,0" Click="DockAppAdd_Click"/>
+                                    <Button Content="Add file…" Margin="8,0,0,0" Click="DockFileAdd_Click"/>
+                                    <Button Content="Remove" Margin="8,0,0,0" Click="DockRemove_Click"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Text="Your scripts" Style="{StaticResource H2}"/>
+                                <TextBlock Style="{StaticResource Sub}" Text="Put PowerShell (.ps1), batch (.bat/.cmd), Python (.py) or VBScript files, or program shortcuts, in this folder. Each one becomes an action (&quot;Scripts: Run a script&quot;) for hotkeys, triggers and scenes, and shows in the command palette. A Custom text widget can show what a script prints with {script:name}."/>
+                                <CheckBox Content="Use my scripts" IsChecked="{Binding Pro.Scripts.Enabled}"/>
+                                <DockPanel Width="520" HorizontalAlignment="Left" Margin="0,8,0,0">
+                                    <Button DockPanel.Dock="Right" Content="Open folder" Margin="8,0,0,0" Click="ScriptsOpen_Click"/>
+                                    <TextBox Text="{Binding Pro.Scripts.Folder}"/>
+                                </DockPanel>
+                                <TextBlock x:Name="ScriptsFound" Style="{StaticResource Sub}" Margin="0,8,0,0"/>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- ===================== LOOK & FEEL ===================== -->
+                    <StackPanel x:Name="PageLook" Style="{StaticResource Page}">
+                        <TextBlock Text="Look &amp; feel" Style="{StaticResource H1}"/>
+                        <TextBlock Style="{StaticResource Sub}" Text="Window borders and rules, light/dark on a schedule, night light, cursor helpers and power plans."/>
+
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Text="Active window border" Style="{StaticResource H2}"/>
+                                <CheckBox Content="Draw a colored outline around the window I'm using" IsChecked="{Binding Pro.Windows.ActiveBorder}"/>
+                                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                    <TextBlock Text="Color" VerticalAlignment="Center" Width="80"/>
+                                    <StackPanel Orientation="Horizontal"><Border Style="{StaticResource ColorSwatch}" Background="{Binding Pro.Windows.BorderColor}"/><TextBox Width="100" Text="{Binding Pro.Windows.BorderColor}"/></StackPanel>
+                                    <TextBlock Text="Thickness" VerticalAlignment="Center" Margin="24,0,10,0"/>
+                                    <Slider Width="160" Minimum="1" Maximum="12" IsSnapToTickEnabled="True" TickFrequency="1" Value="{Binding Pro.Windows.BorderThickness}" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Text="App window rules" Style="{StaticResource H2}"/>
+                                <TextBlock Style="{StaticResource Sub}" Text="Automatic settings for an app's windows when they open: always on top, see-through, or no title bar. Use the process name (Task Manager › Details), like notepad or spotify."/>
+                                <CheckBox Content="Use window rules" IsChecked="{Binding Pro.Windows.RulesEnabled}"/>
+                                <ItemsControl ItemsSource="{Binding Pro.Windows.Rules}" Margin="0,10,0,0">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <WrapPanel Margin="0,0,0,8">
+                                                <CheckBox IsChecked="{Binding Enabled}" VerticalAlignment="Center" ToolTip="On / off"/>
+                                                <TextBox Width="150" Text="{Binding Process, UpdateSourceTrigger=LostFocus}" ToolTip="Process name" Margin="0,0,12,0"/>
+                                                <TextBlock Text="Opacity %" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                                <TextBox Width="50" Text="{Binding Opacity}" Margin="0,0,12,0"/>
+                                                <CheckBox Content="Always on top" IsChecked="{Binding AlwaysOnTop}" Margin="0,0,12,0" VerticalAlignment="Center"/>
+                                                <CheckBox Content="No title bar" IsChecked="{Binding HideTitleBar}" Margin="0,0,12,0" VerticalAlignment="Center"/>
+                                                <Button Content="Remove" Tag="{Binding}" Click="RuleRemove_Click"/>
+                                            </WrapPanel>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <Button Content="Add a rule" HorizontalAlignment="Left" Click="RuleAdd_Click"/>
+                                <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                                    <TextBlock Text="Picture-in-picture opacity" VerticalAlignment="Center" Width="190"/>
+                                    <Slider x:Name="PipOp" Width="180" Minimum="30" Maximum="100" IsSnapToTickEnabled="True" TickFrequency="5" Value="{Binding Pro.Windows.PipOpacity}" VerticalAlignment="Center"/>
+                                    <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" Text="{Binding Value, ElementName=PipOp, StringFormat={}{0:0}%}"/>
+                                </StackPanel>
+                                <TextBlock Style="{StaticResource Sub}" Margin="0,6,0,0" Text="Picture-in-picture: press Ctrl+Alt+Shift+P on any window for a live mini view that stays on top. Window tabs: use &quot;Put in a tab group with the previous window&quot; (Hotkeys page or command palette)."/>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Text="Light and dark on a schedule" Style="{StaticResource H2}"/>
+                                <CheckBox Content="Switch Windows between light and dark at set times" IsChecked="{Binding Pro.ThemeSchedule.Enabled}"/>
+                                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                    <TextBlock Text="Light from" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                    <TextBox Width="70" Text="{Binding Pro.ThemeSchedule.LightAt}"/>
+                                    <TextBlock Text="Dark from" VerticalAlignment="Center" Margin="20,0,8,0"/>
+                                    <TextBox Width="70" Text="{Binding Pro.ThemeSchedule.DarkAt}"/>
+                                    <TextBlock Style="{StaticResource Sub}" Margin="12,0,0,0" VerticalAlignment="Center" Text="24-hour, e.g. 07:00 and 19:30"/>
+                                </StackPanel>
+                                <CheckBox Content="Apps" IsChecked="{Binding Pro.ThemeSchedule.SwitchApps}" Margin="0,8,0,0"/>
+                                <CheckBox Content="Windows itself (taskbar, Start)" IsChecked="{Binding Pro.ThemeSchedule.SwitchSystem}"/>
+                                <TextBlock Text="Wallpaper for light / dark (optional)" Style="{StaticResource Label}" Margin="0,8,0,4"/>
+                                <DockPanel Width="520" HorizontalAlignment="Left" Margin="0,0,0,6">
+                                    <Button DockPanel.Dock="Right" Content="Browse…" Margin="8,0,0,0" Tag="Light" Click="ThemeWall_Click"/>
+                                    <TextBox Text="{Binding Pro.ThemeSchedule.LightWallpaper, UpdateSourceTrigger=PropertyChanged}"/>
+                                </DockPanel>
+                                <DockPanel Width="520" HorizontalAlignment="Left">
+                                    <Button DockPanel.Dock="Right" Content="Browse…" Margin="8,0,0,0" Tag="Dark" Click="ThemeWall_Click"/>
+                                    <TextBox Text="{Binding Pro.ThemeSchedule.DarkWallpaper, UpdateSourceTrigger=PropertyChanged}"/>
+                                </DockPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Text="Night light" Style="{StaticResource H2}"/>
+                                <TextBlock Style="{StaticResource Sub}" Text="Warmer, less blue screen colors in the evening. Works on every monitor, even ones Windows' own night light skips. Normal colors come back when MonitorDeck closes."/>
+                                <CheckBox Content="Use night light" IsChecked="{Binding Pro.NightLight.Enabled}"/>
+                                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                    <TextBlock Text="Warmth" VerticalAlignment="Center" Width="80"/>
+                                    <Slider x:Name="NightWarm" Width="220" Minimum="5" Maximum="100" IsSnapToTickEnabled="True" TickFrequency="5" Value="{Binding Pro.NightLight.Warmth}" VerticalAlignment="Center"/>
+                                    <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" Text="{Binding Value, ElementName=NightWarm, StringFormat={}{0:0}%}"/>
+                                </StackPanel>
+                                <CheckBox Content="All day" IsChecked="{Binding Pro.NightLight.AllDay}" Margin="0,8,0,0"/>
+                                <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                                    <TextBlock Text="From" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                    <TextBox Width="70" Text="{Binding Pro.NightLight.From}"/>
+                                    <TextBlock Text="to" VerticalAlignment="Center" Margin="10,0"/>
+                                    <TextBox Width="70" Text="{Binding Pro.NightLight.To}"/>
+                                    <Button Content="Turn on / off now" Margin="20,0,0,0" Tag="nightlight.toggle" Click="RunTool_Click"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Text="Cursor" Style="{StaticResource H2}"/>
+                                <CheckBox Content="Highlight the cursor (great for presenting)" IsChecked="{Binding Pro.Cursor.Highlight}"/>
+                                <CheckBox Content="Show ripples where I click" IsChecked="{Binding Pro.Cursor.ClickRipples}"/>
+                                <CheckBox Content="Shake the mouse to find the cursor" IsChecked="{Binding Pro.Cursor.ShakeToFind}"/>
+                                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                    <TextBlock Text="Color" VerticalAlignment="Center" Width="80"/>
+                                    <StackPanel Orientation="Horizontal"><Border Style="{StaticResource ColorSwatch}" Background="{Binding Pro.Cursor.Color}"/><TextBox Width="100" Text="{Binding Pro.Cursor.Color}"/></StackPanel>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Text="Power plans" Style="{StaticResource H2}"/>
+                                <CheckBox Content="Change the power plan when the laptop goes on or off battery" IsChecked="{Binding Pro.Power.AutoSwitch}"/>
+                                <WrapPanel Margin="0,8,0,0">
+                                    <StackPanel Margin="0,0,14,10">
+                                        <TextBlock Text="On battery" Style="{StaticResource Label}"/>
+                                        <ComboBox Width="200" IsEditable="True" Text="{Binding Pro.Power.OnBattery, UpdateSourceTrigger=LostFocus}" ItemsSource="{Binding PowerPlanNames, RelativeSource={RelativeSource AncestorType=Window}}"/>
+                                    </StackPanel>
+                                    <StackPanel Margin="0,0,14,10">
+                                        <TextBlock Text="Plugged in" Style="{StaticResource Label}"/>
+                                        <ComboBox Width="200" IsEditable="True" Text="{Binding Pro.Power.PluggedIn, UpdateSourceTrigger=LostFocus}" ItemsSource="{Binding PowerPlanNames, RelativeSource={RelativeSource AncestorType=Window}}"/>
+                                    </StackPanel>
+                                </WrapPanel>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+
                     <!-- ===================== GENERAL ===================== -->
                     <StackPanel x:Name="PageGeneral" Style="{StaticResource Page}">
                         <TextBlock Text="General" Style="{StaticResource H1}"/>
@@ -1078,6 +1435,19 @@
                         </Border>
                         <Border Style="{StaticResource Card}">
                             <StackPanel>
+                                <TextBlock Text="Sync between PCs" Style="{StaticResource H2}"/>
+                                <TextBlock Style="{StaticResource Sub}" Text="Pick a folder that's synced between your computers (OneDrive, Dropbox, Google Drive, a USB stick). MonitorDeck keeps a copy of your settings there, and offers newer ones from your other PCs when it starts."/>
+                                <CheckBox Content="Sync my settings through this folder" IsChecked="{Binding Pro.Sync.Enabled}"/>
+                                <DockPanel Width="520" HorizontalAlignment="Left" Margin="0,8,0,16">
+                                    <Button DockPanel.Dock="Right" Content="Browse…" Margin="8,0,0,0" Click="SyncFolder_Click"/>
+                                    <TextBox Text="{Binding Pro.Sync.Folder}"/>
+                                </DockPanel>
+                                <TextBlock Text="Share a setup" Style="{StaticResource H2}"/>
+                                <TextBlock Style="{StaticResource Sub}" Text="Save your whole look (taskbar, widgets, wallpaper, theme, window border, cursor, night light, dock) as one file to keep or share, or load someone else's."/>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,16">
+                                    <Button Content="Save my setup…" Click="SetupExport_Click"/>
+                                    <Button Content="Load a setup…" Margin="8,0,0,0" Click="SetupImport_Click"/>
+                                </StackPanel>
                                 <TextBlock Text="Backup" Style="{StaticResource H2}"/>
                                 <TextBlock Style="{StaticResource Sub}" Text="Save all your MonitorDeck settings to a file, for example to move them to another PC."/>
                                 <StackPanel Orientation="Horizontal">

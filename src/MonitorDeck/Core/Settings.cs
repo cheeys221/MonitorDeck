@@ -12,7 +12,7 @@ namespace MonitorDeck.Core
 {
     public sealed class AppSettings
     {
-        public int Version { get; set; } = 2;
+        public int Version { get; set; } = 3;
         public bool StartWithWindows { get; set; }
         /// <summary>Master switch for all hotkeys (keeps them, just stops listening).</summary>
         public bool HotkeysEnabled { get; set; } = true;
@@ -31,6 +31,7 @@ namespace MonitorDeck.Core
         public WindowMemorySettings WindowMemory { get; set; } = new WindowMemorySettings();
         public WallpaperExtras WallpaperExtras { get; set; } = new WallpaperExtras();
         public GeneralExtras General { get; set; } = new GeneralExtras();
+        public ProSettings Pro { get; set; } = new ProSettings();
         public ObservableCollection<WindowProfile> WindowProfiles { get; set; } = new ObservableCollection<WindowProfile>();
         public ObservableCollection<DisplayProfile> DisplayProfiles { get; set; } = new ObservableCollection<DisplayProfile>();
         public ObservableCollection<TriggerRule> Triggers { get; set; } = new ObservableCollection<TriggerRule>();
@@ -106,6 +107,12 @@ namespace MonitorDeck.Core
                 H("mouse.lock-toggle", CA, System.Windows.Input.Key.L),
                 H("mouse.next-monitor", CA, System.Windows.Input.Key.M),
                 H("palette.open", CA, System.Windows.Input.Key.P),
+                H("tools.screenshot", CAS, System.Windows.Input.Key.S),
+                H("tools.textgrab", CAS, System.Windows.Input.Key.T),
+                H("tools.eyedropper", CAS, System.Windows.Input.Key.C),
+                H("clipboard.open", CA, System.Windows.Input.Key.V),
+                H("audio.mic-toggle", CAS, System.Windows.Input.Key.M),
+                H("win.pip", CAS, System.Windows.Input.Key.P),
             };
         }
     }
@@ -273,6 +280,7 @@ namespace MonitorDeck.Core
         public bool ShowDesktops { get; set; }
         public bool ShowBrightness { get; set; }
         public bool ShowResolution { get; set; }
+        public bool ShowQuickToggles { get; set; } = true;
         /// <summary>Recent files for each app on its right-click menu.</summary>
         public bool JumpLists { get; set; } = true;
         /// <summary>Only show windows on the current virtual desktop.</summary>
@@ -435,6 +443,8 @@ namespace MonitorDeck.Core
             s.WindowMemory.Places ??= new Dictionary<string, RememberedPlace>();
             s.WallpaperExtras ??= new WallpaperExtras();
             s.General ??= new GeneralExtras();
+            s.Pro ??= new ProSettings();
+            s.Pro.Normalize();
             s.Widgets.Pages ??= new ObservableCollection<string>();
             if (s.Taskbar.IconScale < 60 || s.Taskbar.IconScale > 200) s.Taskbar.IconScale = 100;
             s.Taskbar.IconSpacing = Math.Clamp(s.Taskbar.IconSpacing, 0, 40);
@@ -446,6 +456,20 @@ namespace MonitorDeck.Core
                 if (!s.Hotkeys.Any(h => h.ActionId == "palette.open"))
                     s.Hotkeys.Add(new HotkeyBinding { ActionId = "palette.open", Modifiers = Win32.MOD_CONTROL | Win32.MOD_ALT, Key = 0x50 });
                 s.Version = 2;
+            }
+
+            // Version 3 added shortcuts for the screen tools, clipboard history and mic mute.
+            if (s.Version < 3)
+            {
+                const uint cas = Win32.MOD_CONTROL | Win32.MOD_ALT | Win32.MOD_SHIFT;
+                void Add(string id, uint mods, uint key) { if (!s.Hotkeys.Any(h => h.ActionId == id) && !s.Hotkeys.Any(h => h.Modifiers == mods && h.Key == key)) s.Hotkeys.Add(new HotkeyBinding { ActionId = id, Modifiers = mods, Key = key }); }
+                Add("tools.screenshot", cas, 0x53);       // Ctrl+Alt+Shift+S
+                Add("tools.textgrab", cas, 0x54);         // Ctrl+Alt+Shift+T
+                Add("tools.eyedropper", cas, 0x43);       // Ctrl+Alt+Shift+C
+                Add("clipboard.open", Win32.MOD_CONTROL | Win32.MOD_ALT, 0x56); // Ctrl+Alt+V
+                Add("audio.mic-toggle", cas, 0x4D);       // Ctrl+Alt+Shift+M
+                Add("win.pip", cas, 0x50);                // Ctrl+Alt+Shift+P
+                s.Version = 3;
             }
 
             // Migrate older settings files.
