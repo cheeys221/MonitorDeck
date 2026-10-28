@@ -1,12 +1,13 @@
 ﻿<Project>
   <!-- Shared by the app and the installer so their version numbers always match. -->
   <PropertyGroup>
-    <Version>0.5.2</Version>
+    <Version>0.5.3</Version>
     <Company>MonitorDeck</Company>
     <Product>MonitorDeck</Product>
     <Copyright>MonitorDeck</Copyright>
   </PropertyGroup>
 </Project>
+
 
 
 

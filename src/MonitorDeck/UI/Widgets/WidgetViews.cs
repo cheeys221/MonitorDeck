@@ -84,7 +84,7 @@ namespace MonitorDeck.UI.Widgets
         /// </summary>
         public static bool Flowing(string type) => type == WidgetConfig.Note || type == WidgetConfig.Custom || type == WidgetConfig.Todo
             || type == WidgetConfig.Clipboard || type == WidgetConfig.News || type == WidgetConfig.Photo || type == WidgetConfig.Launcher
-            || type == WidgetConfig.FolderBox;
+            || type == WidgetConfig.FolderBox || type == WidgetConfig.StatusBoard;
 
         /// <summary>Lets the content stretch to the box the widget was resized to.</summary>
         public virtual void FitToBox()
@@ -1050,15 +1050,26 @@ namespace MonitorDeck.UI.Widgets
     {
         static readonly Color Ok = Color.FromRgb(0x3D, 0xDC, 0x84), Warn = Color.FromRgb(0xF5, 0xB9, 0x47), Bad = Color.FromRgb(0xFF, 0x5A, 0x5A), Unknown = Color.FromRgb(0x8A, 0x8F, 0x9C);
         readonly StackPanel _stack = new StackPanel { MinWidth = 250 };
+        readonly Grid _host = new Grid { Background = Brushes.Transparent };
         string _lastOutput, _link;
+        bool _boxed;      // resized to a box: fill it
+        double _gapA, _gapB;          // extra space between rows (A: status rows, B: bars and note) when the box is taller than the content
+        int _rowCount, _barCount;     // how many items share that space
+        int _cols = 1;                // 2 = status rows on the left, bars on the right (wide boxes)
+        bool _inline;                 // each bar on one line: label, bar, value (short boxes)
+        double _colW, _barW = 250;    // two-column layout: left column width, bar width
+        FrameworkElement _headEl, _rowsEl, _barsEl;
+        Size _fitted;
 
         protected override void Build()
         {
-            Root = _stack;
+            _host.Children.Add(_stack);
+            Root = _host;
             Render("");
             // The first real render doesn't know the width yet; redo it once laid out so the bars line up.
-            _stack.SizeChanged += (s, e) => { if (Math.Abs(e.NewSize.Width - _width) > 4 && _stack.Children.Count > 3) Render(_lastOutput ?? ""); };
-            _stack.MouseLeftButtonDown += (s, e) => { if (e.ClickCount == 2 && !string.IsNullOrEmpty(_link)) { OpenLink(); e.Handled = true; } };
+            _stack.SizeChanged += (s, e) => { if (!_boxed && Math.Abs(e.NewSize.Width - _width) > 4 && _stack.Children.Count > 3) Render(_lastOutput ?? ""); };
+            _host.SizeChanged += (s, e) => { if (_boxed) Fit(); };
+            _host.MouseLeftButtonDown += (s, e) => { if (e.ClickCount == 2 && !string.IsNullOrEmpty(_link)) { OpenLink(); e.Handled = true; } };
         }
 
         public override void Tick(SystemStats s, DateTime now)
@@ -1066,8 +1077,99 @@ namespace MonitorDeck.UI.Widgets
             var output = Scripts.Output(C.Text ?? "");
             if (output == _lastOutput) return;
             _lastOutput = output;
-            Render(output);
+            if (_boxed) Fit(true); else Render(output);
         }
+
+        /// <summary>Resized widget: the whole board grows to fill the box, whatever its shape.</summary>
+        public override void FitToBox()
+        {
+            _boxed = true;
+            _host.HorizontalAlignment = HorizontalAlignment.Stretch;
+            _host.VerticalAlignment = VerticalAlignment.Stretch;
+            _stack.HorizontalAlignment = HorizontalAlignment.Left;
+            _stack.VerticalAlignment = VerticalAlignment.Top;
+            _stack.MinWidth = 0;
+        }
+
+        /// <summary>
+        /// Text size follows the box's tighter side; the rest of the width goes to the rows and bars, and the rest
+        /// of the height is shared out as space between rows. So any aspect ratio is filled, not letterboxed.
+        /// </summary>
+        void Fit(bool force = false)
+        {
+            double w = _host.ActualWidth, h = _host.ActualHeight;
+            if (w < 20 || h < 20) return;
+            if (!force && Math.Abs(w - _fitted.Width) < 1 && Math.Abs(h - _fitted.Height) < 1) return;
+            _fitted = new Size(w, h);
+
+            // Try each layout at its natural size; keep whichever lets the text be biggest
+            // (a later one only wins if it's clearly bigger, so the layout doesn't flip-flop).
+            var one = Natural(1, false);
+            if (one.Size.Width < 1 || one.Size.Height < 1) return;
+            var best = one;
+            bool bestTwo = false, bestInline = false;
+            double bestScale = Math.Min(w / one.Size.Width, h / one.Size.Height);
+            foreach (var (cols, inl) in new[] { (1, true), (2, false) })
+            {
+                var c = Natural(cols, inl);
+                if (c.Size.Width < 1 || c.Size.Height < 1 || (cols == 2 && (c.Rows == 0 || c.Bars == 0))) continue;
+                double sc = Math.Min(w / c.Size.Width, h / c.Size.Height);
+                if (sc > bestScale * 1.08) { best = c; bestScale = sc; bestTwo = cols == 2; bestInline = inl; }
+            }
+            bool useTwo = bestTwo;
+            var n = best;
+            _inline = bestInline;
+
+            // A little room to spare, so screen rounding never clips the last line or cuts a label short.
+            double scale = Math.Clamp(Math.Min(w / n.Size.Width, h / n.Size.Height) * 0.96, 0.3, 6);
+            double innerW = w / scale, innerH = h / scale * 0.98;
+            _cols = useTwo ? 2 : 1;
+            _width = innerW;
+            if (_cols == 1)
+            {
+                int slots = n.Rows + n.Bars;
+                _gapA = _gapB = slots > 0 ? Math.Clamp((innerH - n.Size.Height) / (slots + 1), 0, 40) : 0;
+            }
+            else
+            {
+                // Spare width is split between the columns; spare height spreads out each column's items.
+                double extraW = Math.Max(0, innerW - n.Size.Width);
+                _colW = n.RowsW + extraW / 2;
+                _barW = innerW - _colW - ColGap;
+                double avail = innerH - n.HeadH - 10;
+                _gapA = Math.Clamp((avail - n.RowsH) / Math.Max(1, n.Rows), 0, 40);
+                _gapB = Math.Clamp((avail - n.BarsH) / Math.Max(1, n.Bars), 0, 40);
+            }
+            Render(_lastOutput ?? "");
+            _stack.Width = innerW;
+            _stack.LayoutTransform = new ScaleTransform(scale, scale);
+        }
+
+        const double ColGap = 28;
+
+        /// <summary>Lays the board out one way with no stretching and measures it.</summary>
+        (Size Size, double HeadH, double RowsW, double RowsH, double BarsH, int Rows, int Bars) Natural(int cols, bool inline)
+        {
+            _cols = cols;
+            _inline = inline;
+            _gapA = _gapB = 0;
+            _width = 0;
+            _colW = 0;
+            _barW = 250;
+            _stack.Width = double.NaN;
+            _stack.LayoutTransform = Transform.Identity;
+            Render(_lastOutput ?? "");
+            var inf = new Size(double.PositiveInfinity, double.PositiveInfinity);
+            _stack.Measure(inf);
+            return (_stack.DesiredSize,
+                _headEl?.DesiredSize.Height ?? 0,
+                _rowsEl?.DesiredSize.Width ?? 0, _rowsEl?.DesiredSize.Height ?? 0,
+                _barsEl?.DesiredSize.Height ?? 0,
+                _rowCount, _barCount);
+        }
+
+        /// <summary>How wide wrapped text (summary, notes, messages) may get.</summary>
+        double WrapWidth => _boxed && _width > 60 ? _width - 20 : 300;
 
         public override void AddMenuItems(ContextMenu menu)
         {
@@ -1103,8 +1205,11 @@ namespace MonitorDeck.UI.Widgets
 
         void Render(string output)
         {
-            // Bars span the widget: use the width the rows needed last time.
-            if (_stack.ActualWidth > 0) _width = _stack.ActualWidth;
+            // Bars span the widget: use the width the rows needed last time (or, in a box, the width Fit chose).
+            if (!_boxed && _stack.ActualWidth > 0) _width = _stack.ActualWidth;
+            _rowCount = _barCount = 0;
+            _headEl = _rowsEl = _barsEl = null;
+            int cols = _boxed ? _cols : 1;
             _stack.Children.Clear();
             var ui = new FontFamily("Segoe UI");
             System.Text.Json.JsonDocument doc = null;
@@ -1118,7 +1223,7 @@ namespace MonitorDeck.UI.Widgets
                     var msg = string.IsNullOrWhiteSpace(output) || output == "…" ? "Checking…" : output;
                     var t = Text(msg, 13, Dim, null, ui);
                     t.TextWrapping = TextWrapping.Wrap;
-                    t.MaxWidth = 320;
+                    t.MaxWidth = WrapWidth;
                     t.Margin = new Thickness(0, 6, 0, 0);
                     _stack.Children.Add(t);
                     return;
@@ -1139,19 +1244,23 @@ namespace MonitorDeck.UI.Widgets
                 {
                     var st = Text(summary, 12, Frozen(StatusColor(Str(root, "status")) == Unknown ? ((SolidColorBrush)Dim).Color : StatusColor(Str(root, "status"))), FontWeights.SemiBold, ui);
                     st.TextWrapping = TextWrapping.Wrap;
-                    st.MaxWidth = 300;
+                    st.MaxWidth = WrapWidth;
                     titles.Children.Add(st);
                 }
                 head.Children.Add(titles);
                 _stack.Children.Add(head);
+                _headEl = head;
+
+                var list = new StackPanel();
+                var barsPanel = new StackPanel();
+                double barWidth = cols == 2 ? Math.Max(120, _barW) : Math.Max(250, _width);
 
                 // Rows: dot, label, value.
                 if (root.TryGetProperty("rows", out var rows) && rows.ValueKind == System.Text.Json.JsonValueKind.Array && rows.GetArrayLength() > 0)
                 {
-                    var list = new StackPanel { Margin = new Thickness(0, 10, 0, 0) };
                     foreach (var r in rows.EnumerateArray())
                     {
-                        var row = new DockPanel { Margin = new Thickness(0, 3, 0, 3) };
+                        var row = new DockPanel { Margin = new Thickness(0, 3 + _gapA / 2, 0, 3 + _gapA / 2) }; _rowCount++;
                         var dot = Dot(Str(r, "status"), 7);
                         dot.Margin = new Thickness(2, 0, 9, 0);
                         DockPanel.SetDock(dot, Dock.Left);
@@ -1165,7 +1274,6 @@ namespace MonitorDeck.UI.Widgets
                         row.Children.Add(label);
                         list.Children.Add(row);
                     }
-                    _stack.Children.Add(list);
                 }
 
                 // Bars: label + text on top, bar below.
@@ -1173,14 +1281,39 @@ namespace MonitorDeck.UI.Widgets
                 {
                     foreach (var b in bars.EnumerateArray())
                     {
-                        var item = new StackPanel { Margin = new Thickness(0, 9, 0, 0) };
+                        if (_boxed && _inline && cols == 1)
+                        {
+                            // Compact: label, bar and value on one line.
+                            _barCount++;
+                            var line = new DockPanel { Margin = new Thickness(0, (_barCount == 1 ? 10 : 6) + _gapB, 0, 0) };
+                            var lab = Text(Str(b, "label") ?? "", 12.5, null, FontWeights.SemiBold, ui);
+                            lab.Width = 92;
+                            DockPanel.SetDock(lab, Dock.Left);
+                            line.Children.Add(lab);
+                            var val = Text(Str(b, "text") ?? "", 11.5, Dim, null, ui);
+                            val.Width = 96;
+                            val.TextAlignment = TextAlignment.Right;
+                            DockPanel.SetDock(val, Dock.Right);
+                            line.Children.Add(val);
+                            var ib = Bar(Math.Max(60, barWidth - 188), 6);
+                            ib.Track.VerticalAlignment = VerticalAlignment.Center;
+                            double.TryParse(Str(b, "value"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var ifrac);
+                            var ibs = Str(b, "status");
+                            if (ibs != null) ib.Fill.Background = Frozen(StatusColor(ibs));
+                            else if (ifrac > 0.9) ib.Fill.Background = Frozen(Bad);
+                            line.Children.Add(ib.Track);
+                            SetBar(ib, ifrac);
+                            barsPanel.Children.Add(line);
+                            continue;
+                        }
+                        var item = new StackPanel { Margin = new Thickness(0, (_barCount == 0 && cols == 2 ? 3 : 9) + _gapB, 0, 0) }; _barCount++;
                         var top = new DockPanel();
                         var right = Text(Str(b, "text") ?? "", 11.5, Dim, null, ui);
                         DockPanel.SetDock(right, Dock.Right);
                         top.Children.Add(right);
                         top.Children.Add(Text(Str(b, "label") ?? "", 12.5, null, FontWeights.SemiBold, ui));
                         item.Children.Add(top);
-                        var bar = Bar(Math.Max(250, _width), 6);
+                        var bar = Bar(barWidth, 6);
                         bar.Track.Margin = new Thickness(0, 5, 0, 0);
                         double.TryParse(Str(b, "value"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var frac);
                         var bs = Str(b, "status");
@@ -1188,7 +1321,7 @@ namespace MonitorDeck.UI.Widgets
                         else if (frac > 0.9) bar.Fill.Background = Frozen(Bad);
                         item.Children.Add(bar.Track);
                         SetBar(bar, frac);
-                        _stack.Children.Add(item);
+                        barsPanel.Children.Add(item);
                     }
                 }
 
@@ -1196,10 +1329,30 @@ namespace MonitorDeck.UI.Widgets
                 if (!string.IsNullOrEmpty(note))
                 {
                     var n = Text(note, 10.5, Dim, null, ui);
-                    n.Margin = new Thickness(0, 10, 0, 0);
+                    n.Margin = new Thickness(0, 10 + _gapB, 0, 0); _barCount++;
                     n.TextWrapping = TextWrapping.Wrap;
-                    n.MaxWidth = 300;
-                    _stack.Children.Add(n);
+                    n.MaxWidth = cols == 2 ? barWidth : WrapWidth;
+                    barsPanel.Children.Add(n);
+                }
+
+                _rowsEl = list;
+                _barsEl = barsPanel;
+                if (cols == 2)
+                {
+                    // Wide box: status rows on the left, bars and note on the right.
+                    var grid = new Grid { Margin = new Thickness(0, 10, 0, 0) };
+                    grid.ColumnDefinitions.Add(new ColumnDefinition { Width = _colW > 0 ? new GridLength(_colW) : GridLength.Auto });
+                    grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(ColGap) });
+                    grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                    Grid.SetColumn(barsPanel, 2);
+                    grid.Children.Add(list);
+                    grid.Children.Add(barsPanel);
+                    _stack.Children.Add(grid);
+                }
+                else
+                {
+                    if (list.Children.Count > 0) { list.Margin = new Thickness(0, 10 + _gapA, 0, 0); _stack.Children.Add(list); }
+                    _stack.Children.Add(barsPanel);
                 }
             }
             finally { doc?.Dispose(); }
