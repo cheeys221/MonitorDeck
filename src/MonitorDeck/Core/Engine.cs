@@ -96,9 +96,10 @@ namespace MonitorDeck.Core
                 Taskbars.OnForeground(h);
                 Triggers.OnFocused(h);
             });
-            Events.MoveSizeStart += h => Safe(() => { Zones.OnMoveSizeStart(h); Snapper.OnMoveSizeStart(h); TitleBar.OnMoveSizeStart(h); });
+            Events.MoveSizeStart += h => Safe(() => { MinimizeFx.OnMoveSizeStart(h); Zones.OnMoveSizeStart(h); Snapper.OnMoveSizeStart(h); TitleBar.OnMoveSizeStart(h); });
             Events.MoveSizeEnd += h => Safe(() =>
             {
+                MinimizeFx.OnMoveSizeEnd(h);
                 // A drop into a snap-layout zone wins over edge snapping.
                 if (!Zones.OnMoveSizeEnd(h)) Snapper.OnMoveSizeEnd(h);
                 Memory.Remember(h);

@@ -31,7 +31,7 @@ namespace MonitorDeck.UI
     /// MonitorDeck (like the taskbar updating for the window that just minimized) can't make it stutter.
     /// Windows' own minimize animation is turned off while one of these is chosen, and put back afterwards.
     /// </summary>
-    public sealed class MinimizeEffects : IDisposable
+    public sealed partial class MinimizeEffects : IDisposable
     {
         public static readonly string[] Styles = { "Off", "Genie", "Scale", "Fade", "Drop" };
 
@@ -68,6 +68,7 @@ namespace MonitorDeck.UI
             _speed = Math.Clamp((s?.MinimizeSpeed ?? 100) / 100.0, 0.25, 4);
             SetWindowsAnimation(!IsOn);
             if (!IsOn) lock (_lock) _snapshots.Clear();
+            ConfigureWobbly(s);
         }
 
         /// <summary>A window closed: drop its picture.</summary>
@@ -426,7 +427,7 @@ namespace MonitorDeck.UI
             bool idle;
             lock (_lock) { _running = Math.Max(0, _running - 1); idle = _running == 0; }
             if (a == null && restoring) _ui.BeginInvoke(new Action(() => WindowUtil.Activate(h))); // couldn't animate: just restore it
-            if (idle && _anims.Count == 0) _overlay.HideNow();
+            if (idle && _anims.Count == 0 && _wobble == null) _overlay.HideNow();
         }
 
         // ---------------- geometry ----------------
@@ -542,6 +543,7 @@ namespace MonitorDeck.UI
                 _fx?.InvokeShutdown();
             }
             catch { }
+            ShowAllHiddenWindows(); // a window being dragged must never stay invisible
             SetWindowsAnimation(true);
         }
 
@@ -684,6 +686,8 @@ namespace MonitorDeck.UI
             }
 
             public void RemoveMesh(MeshView mesh) => _view.Children.Remove(mesh.Visual);
+            public void AddVisual(ModelVisual3D v) => _view.Children.Add(v);
+            public void RemoveVisual(ModelVisual3D v) => _view.Children.Remove(v);
 
             /// <summary>Removes every picture but keeps the light.</summary>
             void ClearMeshes()
