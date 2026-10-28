@@ -1662,6 +1662,7 @@ namespace MonitorDeck.UI
                 AddJumpList(menu, path);
                 menu.Items.Add(Menus.Item("Open", Menus.NewWindow, () => Launch(path)));
                 menu.Items.Add(Menus.Item("Unpin from taskbar", Menus.Unpin, () => _manager.Unpin(path)));
+                AddProfilePins(menu, path.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) ? Shell.ResolveLink(path) : path);
                 OpenMenu(menu, host);
                 e.Handled = true;
             };
@@ -1702,12 +1703,15 @@ namespace MonitorDeck.UI
         /// Shortcuts match their target, or, for launcher-style shortcuts (Discord's Update.exe, File
         /// Explorer), a program with the shortcut's name.
         /// </summary>
-        static bool PinMatches(string pin, string exePath)
+        static bool PinMatches(string pin, string exePath, IntPtr hwnd = default)
         {
             if (string.IsNullOrEmpty(pin) || string.IsNullOrEmpty(exePath)) return false;
             if (SamePath(pin, exePath)) return true;
             if (!pin.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase)) return false;
             if (!LinkTargets.TryGetValue(pin, out var target)) LinkTargets[pin] = target = Shell.ResolveLink(pin) ?? "";
+            // A browser profile pin only takes that profile's windows.
+            if (BrowserProfiles.ProfileOfLink(pin) is string profile)
+                return hwnd != IntPtr.Zero && SamePath(target, exePath) && BrowserProfiles.WindowIsProfile(hwnd, profile);
             string exeName = System.IO.Path.GetFileNameWithoutExtension(exePath);
             string linkName = System.IO.Path.GetFileNameWithoutExtension(pin);
             if (SamePath(target, exePath))
@@ -1737,11 +1741,12 @@ namespace MonitorDeck.UI
 
             // Windows of pinned apps go on their pinned icon instead of getting their own button.
             var claimed = new HashSet<IntPtr>();
-            foreach (var host in _pinned.Children.OfType<Border>())
+            // Browser profile pins go first, so a plain Chrome pin only gets the windows no profile pin claimed.
+            foreach (var host in _pinned.Children.OfType<Border>().OrderBy(b => BrowserProfiles.ProfileOfLink(b.Tag as string) == null ? 1 : 0))
             {
                 if (!_pinnedState.TryGetValue(host, out var state)) continue;
                 var path = host.Tag as string;
-                state.Windows = mine.Where(h => !claimed.Contains(h) && PinMatches(path, _manager.PathOf(h))).ToList();
+                state.Windows = mine.Where(h => !claimed.Contains(h) && PinMatches(path, _manager.PathOf(h), h)).ToList();
                 foreach (var h in state.Windows) claimed.Add(h);
                 bool active = state.Windows.Contains(fg), flashing = state.Windows.Any(_manager.Flashing.Contains);
                 bool changed = active != state.Active || flashing != state.Flashing;
@@ -1902,17 +1907,40 @@ namespace MonitorDeck.UI
             }
             if (!string.IsNullOrEmpty(path))
             {
-                var pinnedAs = _s.PinnedApps.FirstOrDefault(p => PinMatches(p, path));
+                // For a browser window, pin and open its own profile.
+                var profile = BrowserProfiles.ForWindow(h, path);
+                var pinnedAs = _s.PinnedApps.Where(p => BrowserProfiles.ProfileOfLink(p) != null).FirstOrDefault(p => PinMatches(p, path, h))
+                    ?? (profile == null ? _s.PinnedApps.FirstOrDefault(p => PinMatches(p, path, h)) : null);
                 bool pinned = pinnedAs != null;
                 menu.Items.Add(Menus.Line());
                 AddJumpList(menu, path);
-                menu.Items.Add(Menus.Item("Open new window", Menus.NewWindow, () => Launch(path)));
-                menu.Items.Add(Menus.Item(pinned ? "Unpin from taskbar" : "Pin to taskbar", pinned ? Menus.Unpin : Menus.Pinned,
-                    () => { if (pinned) _manager.Unpin(pinnedAs); else _manager.Pin(path); }));
+                menu.Items.Add(Menus.Item("Open new window", Menus.NewWindow, () => { if (profile != null) BrowserProfiles.Open(profile); else Launch(path); }));
+                menu.Items.Add(Menus.Item(pinned ? "Unpin from taskbar" : profile != null ? $"Pin \"{profile.Name}\" to taskbar" : "Pin to taskbar", pinned ? Menus.Unpin : Menus.Pinned,
+                    () => { if (pinned) _manager.Unpin(pinnedAs); else _manager.Pin(profile != null ? BrowserProfiles.CreatePin(profile) : path); }));
+                AddProfilePins(menu, path);
             }
             menu.Items.Add(Menus.Line());
             menu.Items.Add(Menus.Danger(group.Count > 1 ? "Close all windows" : "Close window", Menus.Close, () => { foreach (var w in group) WindowOps.Close(w); }));
             OpenMenu(menu, anchor);
+        }
+
+        /// <summary>For browsers: a submenu to pin any of its profiles as its own taskbar icon.</summary>
+        void AddProfilePins(ContextMenu menu, string exePath)
+        {
+            if (!BrowserProfiles.IsBrowser(exePath)) return;
+            var profiles = BrowserProfiles.ForExe(exePath);
+            if (profiles.Count < 2) return;
+            var pinnedDirs = _s.PinnedApps.Select(BrowserProfiles.ProfileOfLink).Where(d => d != null).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var sub = Menus.Submenu("Pin a profile", Menus.Pinned);
+            foreach (var p in profiles)
+            {
+                var prof = p;
+                bool already = pinnedDirs.Contains(p.Dir);
+                var item = Menus.Item(p.Label, already ? Menus.Pinned : null, () => _manager.Pin(BrowserProfiles.CreatePin(prof)));
+                item.IsEnabled = !already;
+                sub.Items.Add(item);
+            }
+            menu.Items.Add(sub);
         }
 
         void OpenMenu(ContextMenu menu, UIElement anchor)

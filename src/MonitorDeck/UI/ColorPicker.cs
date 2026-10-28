@@ -87,6 +87,16 @@ namespace MonitorDeck.UI
                 Update(true, fromHex: true);
             };
             row.Children.Add(_hex);
+            var dropper = new Button
+            {
+                Content = Glyph("", 15),
+                Width = 34, Height = 30, Padding = new Thickness(0),
+                Margin = new Thickness(8, 0, 0, 0),
+                ToolTip = "Pick a color from anywhere on your screens",
+            };
+            System.Windows.Automation.AutomationProperties.SetName(dropper, "Pick from screen");
+            dropper.Click += (s, e) => PickFromScreen();
+            row.Children.Add(dropper);
             root.Children.Add(row);
 
             // Presets
@@ -110,6 +120,24 @@ namespace MonitorDeck.UI
         }
 
         readonly Ellipse _shade;
+
+        /// <summary>Hides the wheel, lets you click any pixel on any monitor, then comes back with that color.</summary>
+        void PickFromScreen()
+        {
+            CloseOnDeactivate = false;
+            Hide();
+            ZoomLens.Pick(hex =>
+            {
+                Show();
+                Core.WindowUtil.Activate(Hwnd);
+                // Re-arm closing on focus loss once we're back in front.
+                Dispatcher.BeginInvoke(new Action(() => CloseOnDeactivate = true), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                var c = Parse(hex);
+                if (c == null) return;
+                (_h, _s, _v) = ToHsv(c.Value);
+                Update(true);
+            });
+        }
 
         void PickAt(Point p)
         {

@@ -21,21 +21,36 @@ namespace MonitorDeck.UI
     public static class ScreenTools
     {
         [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr h);
+        [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
+        [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
+        [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleBitmap(IntPtr dc, int w, int h);
+        [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc, IntPtr obj);
+        [DllImport("gdi32.dll")] static extern bool BitBlt(IntPtr dst, int x, int y, int w, int h, IntPtr src, int sx, int sy, int rop);
+        [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr hwnd);
+        [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr hwnd, IntPtr dc);
+        const int SRCCOPY = 0x00CC0020, CAPTUREBLT = 0x40000000;
 
         /// <summary>Copies part of the screen (pixels), including see-through windows.</summary>
         public static BitmapSource Capture(RECT r)
         {
-            using var bmp = new System.Drawing.Bitmap(Math.Max(1, r.Width), Math.Max(1, r.Height), System.Drawing.Imaging.PixelFormat.Format32bppArgb);
-            using (var g = System.Drawing.Graphics.FromImage(bmp))
-                g.CopyFromScreen(r.Left, r.Top, 0, 0, bmp.Size, System.Drawing.CopyPixelOperation.SourceCopy | System.Drawing.CopyPixelOperation.CaptureBlt);
-            var h = bmp.GetHbitmap();
+            // Plain GDI: .NET's CopyFromScreen refuses the "include see-through windows" flag.
+            int w = Math.Max(1, r.Width), h = Math.Max(1, r.Height);
+            IntPtr screen = GetDC(IntPtr.Zero), mem = CreateCompatibleDC(screen), bmp = CreateCompatibleBitmap(screen, w, h);
+            var old = SelectObject(mem, bmp);
             try
             {
-                var src = Imaging.CreateBitmapSourceFromHBitmap(h, IntPtr.Zero, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+                BitBlt(mem, 0, 0, w, h, screen, r.Left, r.Top, SRCCOPY | CAPTUREBLT);
+                SelectObject(mem, old);
+                var src = Imaging.CreateBitmapSourceFromHBitmap(bmp, IntPtr.Zero, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
                 src.Freeze();
                 return src;
             }
-            finally { DeleteObject(h); }
+            finally
+            {
+                DeleteObject(bmp);
+                DeleteDC(mem);
+                ReleaseDC(IntPtr.Zero, screen);
+            }
         }
 
         public enum Mode { Screenshot, TextGrab, Gif }
@@ -514,8 +529,57 @@ namespace MonitorDeck.UI
         readonly int _span, _sizePx;
         bool _wasDown = true;
         Color _color;
+        Action<string> _picked;
+        ClickShield _shield;
 
         public static void Open(bool picker) => new ZoomLens(picker).Begin();
+
+        /// <summary>
+        /// Lets you pick a color anywhere on any screen and hands it back (#RRGGBB), or null if you pressed Esc.
+        /// A see-through shield catches the click so it doesn't press anything in the app underneath.
+        /// </summary>
+        public static void Pick(Action<string> picked)
+        {
+            var lens = new ZoomLens(true) { _picked = picked, _shield = new ClickShield() };
+            lens._shield.MouseLeftButtonDown += (s, e) => { e.Handled = true; if (lens._timer.IsEnabled) { lens._wasDown = true; lens.SafeUpdate(); lens.Finish(true); } };
+            lens._shield.MouseRightButtonDown += (s, e) => { e.Handled = true; if (lens._timer.IsEnabled) lens.Finish(false); };
+            lens._shield.Cover();
+            lens.Begin();
+        }
+
+        /// <summary>A nearly invisible window over every monitor that swallows the pick click. It's left out of screen captures so it never tints the colors.</summary>
+        sealed class ClickShield : PixelWindow
+        {
+            [System.Runtime.InteropServices.DllImport("user32.dll")]
+            static extern bool SetWindowDisplayAffinity(IntPtr hwnd, uint affinity);
+            const uint WDA_EXCLUDEFROMCAPTURE = 0x11;
+
+            public ClickShield()
+            {
+                AllowsTransparency = true;
+                Topmost = true;
+                Background = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0));
+                Cursor = Cursors.Cross;
+                CreateHandle(0);
+                SetWindowDisplayAffinity(Hwnd, WDA_EXCLUDEFROMCAPTURE);
+            }
+
+            public void Cover() => PlaceAt(Win32.VirtualScreen());
+
+            /// <summary>Closes once the mouse button is released, so the release doesn't land on another app either.</summary>
+            public void CloseAfterRelease()
+            {
+                var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(30) };
+                var until = DateTime.Now.AddSeconds(3);
+                t.Tick += (s, e) =>
+                {
+                    if ((Win32.GetAsyncKeyState(0x01) & 0x8000) != 0 && DateTime.Now < until) return;
+                    t.Stop();
+                    Close();
+                };
+                t.Start();
+            }
+        }
 
         ZoomLens(bool picker)
         {
@@ -539,7 +603,7 @@ namespace MonitorDeck.UI
             row.Children.Add(_info);
             stack.Children.Add(row);
             Content = stack;
-            _timer.Tick += (s, e) => Update();
+            _timer.Tick += (s, e) => SafeUpdate();
         }
 
         void Begin()
@@ -547,7 +611,13 @@ namespace MonitorDeck.UI
             ShowAtPixels((w, h) => (0, 0), activate: false);
             Win32.SetExStyle(Hwnd, Win32.GetExStyle(Hwnd) | Win32.WS_EX_NOACTIVATE | 0x20 /* click-through */);
             _timer.Start();
-            Update();
+            SafeUpdate();
+        }
+
+        /// <summary>A failed frame (e.g. the screen is locked for a moment) just waits for the next one.</summary>
+        void SafeUpdate()
+        {
+            try { Update(); } catch { }
         }
 
         void Update()
@@ -565,7 +635,8 @@ namespace MonitorDeck.UI
             new CroppedBitmap(shot, new Int32Rect(half, half, 1, 1)).CopyPixels(px, 4, 0);
             _color = Color.FromRgb(px[2], px[1], px[0]);
             _swatch.Background = new SolidColorBrush(_color);
-            _info.Text = _picker ? $"#{_color.R:X2}{_color.G:X2}{_color.B:X2}   ·   click to copy" : "Magnifier  ·  click or Esc to close";
+            _info.Text = !_picker ? "Magnifier  ·  click or Esc to close"
+                : $"#{_color.R:X2}{_color.G:X2}{_color.B:X2}   ·   " + (_picked != null ? "click to pick, Esc to cancel" : "click to copy");
 
             // Sit beside the cursor, flipping sides near screen edges.
             var mon = Monitors.FromPoint(p.X, p.Y).Bounds;
@@ -579,6 +650,13 @@ namespace MonitorDeck.UI
         void Finish(bool clicked)
         {
             _timer.Stop();
+            _shield?.CloseAfterRelease();
+            if (_picked != null)
+            {
+                Close();
+                _picked(clicked ? $"#{_color.R:X2}{_color.G:X2}{_color.B:X2}" : null);
+                return;
+            }
             if (clicked && _picker)
             {
                 var hex = $"#{_color.R:X2}{_color.G:X2}{_color.B:X2}";

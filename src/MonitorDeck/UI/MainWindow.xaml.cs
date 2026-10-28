@@ -92,6 +92,19 @@ namespace MonitorDeck.UI
             }), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
             RefreshScriptsFound();
             SceneList_SelectionChanged(null, null);
+            var profiles = BrowserProfiles.All();
+            ProfilePicker.ItemsSource = profiles;
+            ProfilePicker.IsEnabled = profiles.Count > 0;
+            if (profiles.Count > 0) ProfilePicker.SelectedIndex = 0;
+        }
+
+        void PinProfile_Click(object sender, RoutedEventArgs e)
+        {
+            if (ProfilePicker.SelectedItem is not BrowserProfiles.Profile p) { SetStatus("No Chrome, Edge or Brave profiles found."); return; }
+            var lnk = BrowserProfiles.CreatePin(p);
+            if (_engine.Settings.Taskbar.PinnedApps.Any(x => string.Equals(x, lnk, StringComparison.OrdinalIgnoreCase))) { SetStatus($"{p.Name} is already pinned."); return; }
+            _engine.Settings.Taskbar.PinnedApps.Add(lnk);
+            SetStatus($"Pinned {p.Browser} profile \"{p.Name}\" to the taskbars.");
         }
 
         // ---------- Pickers for the Scenes / Tools / Look pages ----------

@@ -638,6 +638,12 @@
                                     <Button Content="Remove selected" Margin="8,0,0,0" Click="PinRemove_Click"/>
                                     <Button Content="Import from Windows taskbar" Margin="8,0,0,0" Click="PinImport_Click"/>
                                 </StackPanel>
+                                <TextBlock Text="Browser profiles (Chrome, Edge, Brave)" Style="{StaticResource Label}" Margin="0,14,0,4"/>
+                                <TextBlock Style="{StaticResource Sub}" Text="Give a browser profile its own taskbar icon. Clicking it opens that profile, and that profile's windows stay on its icon. You can also right-click a browser window on the taskbar and choose Pin a profile."/>
+                                <StackPanel Orientation="Horizontal">
+                                    <ComboBox x:Name="ProfilePicker" Width="320"/>
+                                    <Button Content="Pin profile" Margin="8,0,0,0" Click="PinProfile_Click"/>
+                                </StackPanel>
                             </StackPanel>
                         </Border>
 
