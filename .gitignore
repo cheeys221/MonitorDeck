@@ -1,0 +1,13 @@
+# Build output (rebuilt from source with build-installer.ps1)
+bin/
+obj/
+artifacts/
+MonitorDeckSetup.exe
+
+# Editor and OS clutter
+.vs/
+.vscode/
+*.user
+*.suo
+Thumbs.db
+desktop.ini

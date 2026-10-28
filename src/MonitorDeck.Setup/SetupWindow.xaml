@@ -1,0 +1,115 @@
+<Window x:Class="MonitorDeck.Setup.SetupWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Style="{StaticResource {x:Type Window}}"
+        Title="MonitorDeck Setup" Width="800" Height="500"
+        ResizeMode="NoResize" WindowStartupLocation="CenterScreen">
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="44" ResizeBorderThickness="0" GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False"/>
+    </WindowChrome.WindowChrome>
+
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="290"/>
+            <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
+
+        <!-- Hero panel -->
+        <Grid ClipToBounds="True">
+            <Grid.Background>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                    <GradientStop Color="#142155" Offset="0"/>
+                    <GradientStop Color="#2450C8" Offset="0.55"/>
+                    <GradientStop Color="#4C9EFF" Offset="1"/>
+                </LinearGradientBrush>
+            </Grid.Background>
+            <Ellipse Width="320" Height="320" Margin="-120,-140,0,0" HorizontalAlignment="Left" VerticalAlignment="Top" Fill="#14FFFFFF"/>
+            <Ellipse Width="260" Height="260" Margin="0,0,-110,-90" HorizontalAlignment="Right" VerticalAlignment="Bottom" Fill="#18FFFFFF"/>
+            <Ellipse Width="90" Height="90" Margin="0,70,26,0" HorizontalAlignment="Right" VerticalAlignment="Top" Stroke="#30FFFFFF" StrokeThickness="2"/>
+
+            <StackPanel VerticalAlignment="Center" Margin="34,0,30,0">
+                <Border Width="96" Height="96" CornerRadius="24" Background="#26FFFFFF" HorizontalAlignment="Left" Margin="0,0,0,22">
+                    <Image x:Name="Logo" Width="70" Height="70"/>
+                </Border>
+                <TextBlock Text="MonitorDeck" FontSize="30" FontWeight="SemiBold" Foreground="White"/>
+                <TextBlock Text="Your multi-monitor toolkit" FontSize="15" Foreground="#D6E4FF" Margin="0,2,0,22"/>
+                <TextBlock x:Name="HeroVersion" FontSize="12" Foreground="#B0C6F5"/>
+            </StackPanel>
+
+            <TextBlock VerticalAlignment="Bottom" Margin="34,0,30,26" FontSize="12" Foreground="#C8D8FA" TextWrapping="Wrap"
+                       Text="Hotkeys · Wallpapers · Taskbars · Layouts · Fading · Triggers"/>
+        </Grid>
+
+        <!-- Content -->
+        <Grid Grid.Column="1">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="44"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <Button x:Name="CloseButton" HorizontalAlignment="Right" VerticalAlignment="Top" Width="46" Height="34" MinHeight="0"
+                    Padding="0" Background="Transparent" BorderThickness="0" WindowChrome.IsHitTestVisibleInChrome="True"
+                    ToolTip="Close" Click="Close_Click">
+                <TextBlock Text="&#xE8BB;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="10"/>
+            </Button>
+
+            <Grid Grid.Row="1" Margin="40,4,40,0">
+
+                <!-- Install options -->
+                <StackPanel x:Name="PageWelcome">
+                    <TextBlock x:Name="WelcomeTitle" Text="Install MonitorDeck" Style="{StaticResource H1}"/>
+                    <TextBlock x:Name="WelcomeText" Style="{StaticResource Sub}"
+                               Text="Hotkeys, per-monitor wallpapers, extra taskbars, window layouts and more for your multi-monitor setup. Installs just for you, so no administrator access is needed."/>
+                    <TextBlock Text="Install location" Style="{StaticResource Label}"/>
+                    <DockPanel Margin="0,0,0,18">
+                        <Button DockPanel.Dock="Right" Content="Change…" Margin="8,0,0,0" Click="Browse_Click"/>
+                        <TextBox x:Name="DirBox"/>
+                    </DockPanel>
+                    <CheckBox x:Name="DesktopBox" Content="Create a desktop shortcut" IsChecked="True"/>
+                    <CheckBox x:Name="StartupBox" Content="Start MonitorDeck when I sign in to Windows" IsChecked="True"/>
+                    <CheckBox x:Name="LaunchBox" Content="Open MonitorDeck when I click Finish" IsChecked="True"/>
+                </StackPanel>
+
+                <!-- Uninstall confirmation -->
+                <StackPanel x:Name="PageUninstall" Visibility="Collapsed">
+                    <TextBlock Text="Uninstall MonitorDeck?" Style="{StaticResource H1}"/>
+                    <TextBlock Style="{StaticResource Sub}" Text="This removes MonitorDeck, its shortcuts and its Windows entries. Your wallpaper stays as it is."/>
+                    <CheckBox x:Name="RemoveDataBox" Content="Also delete my settings, hotkeys and saved layouts"/>
+                </StackPanel>
+
+                <!-- Progress -->
+                <StackPanel x:Name="PageProgress" Visibility="Collapsed" VerticalAlignment="Center" Margin="0,0,0,40">
+                    <TextBlock x:Name="ProgressTitle" Text="Installing…" Style="{StaticResource H1}"/>
+                    <TextBlock x:Name="ProgressText" Style="{StaticResource Sub}" Text="Getting ready…"/>
+                    <ProgressBar x:Name="Progress" Minimum="0" Maximum="1" Value="0"/>
+                </StackPanel>
+
+                <!-- Done -->
+                <StackPanel x:Name="PageDone" Visibility="Collapsed" VerticalAlignment="Center" Margin="0,0,0,30">
+                    <Border Width="64" Height="64" CornerRadius="32" Background="{StaticResource AccentBrush}" HorizontalAlignment="Left" Margin="0,0,0,20">
+                        <TextBlock Text="&#xE73E;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="28" Foreground="#0B1220"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <TextBlock x:Name="DoneTitle" Text="MonitorDeck is ready" Style="{StaticResource H1}"/>
+                    <TextBlock x:Name="DoneText" Style="{StaticResource Sub}"
+                               Text="You'll find it in the Start menu, and its icon lives in the system tray next to the clock."/>
+                </StackPanel>
+
+                <!-- Error -->
+                <StackPanel x:Name="PageError" Visibility="Collapsed" VerticalAlignment="Center" Margin="0,0,0,30">
+                    <TextBlock Text="Something went wrong" Style="{StaticResource H1}"/>
+                    <TextBlock x:Name="ErrorText" Style="{StaticResource Sub}"/>
+                </StackPanel>
+            </Grid>
+
+            <!-- Buttons -->
+            <Border Grid.Row="2" Padding="40,16" BorderBrush="{StaticResource StrokeBrush}" BorderThickness="0,1,0,0">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button x:Name="SecondaryButton" Content="Cancel" MinWidth="100" Margin="0,0,8,0" Click="Secondary_Click"/>
+                    <Button x:Name="PrimaryButton" Content="Install" MinWidth="130" Style="{StaticResource AccentButton}" IsDefault="True" Click="Primary_Click"/>
+                </StackPanel>
+            </Border>
+        </Grid>
+    </Grid>
+</Window>

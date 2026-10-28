@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>..\..\assets\MonitorDeck.ico</ApplicationIcon>
+    <AssemblyName>MonitorDeckSetup</AssemblyName>
+    <RootNamespace>MonitorDeck.Setup</RootNamespace>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <NoWarn>$(NoWarn);CA1416;WFAC010</NoWarn>
+    <!-- The published MonitorDeck.exe that gets embedded. build-installer.ps1 sets this. -->
+    <PayloadPath Condition="'$(PayloadPath)' == ''">..\..\artifacts\app\MonitorDeck.exe</PayloadPath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Shared with the app: icon drawing, dark title bar, theme. -->
+    <Compile Include="..\MonitorDeck\UI\AppIcon.cs" Link="Shared\AppIcon.cs" />
+    <Compile Include="..\MonitorDeck\UI\Theme.cs" Link="Shared\Theme.cs" />
+    <Page Include="..\MonitorDeck\Themes\Dark.xaml" Link="Themes\Dark.xaml" />
+  </ItemGroup>
+
+  <ItemGroup Condition="Exists('$(PayloadPath)')">
+    <EmbeddedResource Include="$(PayloadPath)" LogicalName="payload.exe" />
+  </ItemGroup>
+
+</Project>

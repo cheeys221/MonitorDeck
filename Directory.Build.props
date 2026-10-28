@@ -1,0 +1,19 @@
+﻿<Project>
+  <!-- Shared by the app and the installer so their version numbers always match. -->
+  <PropertyGroup>
+    <Version>0.4.8</Version>
+    <Company>MonitorDeck</Company>
+    <Product>MonitorDeck</Product>
+    <Copyright>MonitorDeck</Copyright>
+  </PropertyGroup>
+</Project>
+
+
+
+
+
+
+
+
+
+
