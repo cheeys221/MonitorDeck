@@ -14,6 +14,8 @@ namespace MonitorDeck.Core
     {
         public int Version { get; set; } = 3;
         public bool StartWithWindows { get; set; }
+        /// <summary>"Normal", "Above normal" or "High" (see <see cref="StartupManager.ApplyPriority"/>).</summary>
+        public string Priority { get; set; } = "Normal";
         /// <summary>Master switch for all hotkeys (keeps them, just stops listening).</summary>
         public bool HotkeysEnabled { get; set; } = true;
         public bool TriggersEnabled { get; set; } = true;

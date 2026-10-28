@@ -141,6 +141,7 @@ namespace MonitorDeck.Core
         /// <summary>Pushes the current settings into every feature.</summary>
         public void ApplySettings()
         {
+            StartupManager.ApplyPriority(Settings.Priority);
             UI.AppTheme.Apply(Settings.General.Theme);
             Units.Configure(Settings.General);
             ResumeHotkeys();
@@ -188,6 +189,7 @@ namespace MonitorDeck.Core
             ("units", new { Settings.General.TemperatureUnit, Settings.General.ClockFormat }, () => { Units.Configure(Settings.General); Scripts.RefreshAll(); Widgets.Refresh(); }),
             ("updates", new { Settings.General.AutoUpdate, Settings.General.UpdateRepo }, () => Updater.Configure(Settings.General)),
             ("startup", Settings.StartWithWindows, () => StartupManager.Set(Settings.StartWithWindows)),
+            ("priority", Settings.Priority, () => StartupManager.ApplyPriority(Settings.Priority)),
             ("triggers", new { Settings.TriggersEnabled, Settings.Triggers }, () => Triggers.Prime()),
             ("power", Settings.Pro.Power, () => PowerAuto.Configure(Settings.Pro.Power)),
             ("themeSchedule", Settings.Pro.ThemeSchedule, () => ThemeSchedule.Configure(Settings.Pro.ThemeSchedule)),
