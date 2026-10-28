@@ -3,42 +3,77 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Media.Media3D;
+using System.Windows.Threading;
 using MonitorDeck.Core;
 using MonitorDeck.Native;
 
 namespace MonitorDeck.UI
 {
     /// <summary>
-    /// Custom minimize animations. When a window starts to minimize, its last picture (a live DWM thumbnail, so it's
-    /// the real window content) is drawn on a see-through overlay and animated into the window's taskbar button.
-    /// Genie draws the window as thin strips that bend into a funnel and slide into the button, like macOS.
-    /// Windows' own minimize animation is switched off while one of these is chosen (and put back afterwards),
-    /// otherwise both would play at once.
+    /// Custom minimize and restore animations.
+    ///
+    /// Genie (like macOS): when a window starts to minimize, its last picture is shown where it was for a moment and
+    /// copied, then that copy is bent on the graphics card as one smooth mesh that funnels into the taskbar button.
+    /// Scale, Fade and Drop move a single live picture of the window (a DWM thumbnail), which is cheap.
+    ///
+    /// Restoring from MonitorDeck's taskbar plays the same animation backwards first, then brings the real window back
+    /// exactly where the animation ends. (Windows doesn't let one app hide another's window, so the window can't be
+    /// restored first and hidden while it animates.)
+    ///
+    /// Everything is drawn on a see-through overlay that runs on its own thread, so busy moments elsewhere in
+    /// MonitorDeck (like the taskbar updating for the window that just minimized) can't make it stutter.
+    /// Windows' own minimize animation is turned off while one of these is chosen, and put back afterwards.
     /// </summary>
     public sealed class MinimizeEffects : IDisposable
     {
         public static readonly string[] Styles = { "Off", "Genie", "Scale", "Fade", "Drop" };
 
         readonly Engine _engine;
+        readonly Dispatcher _ui = Dispatcher.CurrentDispatcher;
         string _style = "Off";
         double _speed = 1;
         int? _windowsAnimation; // what Windows had before we turned its animation off
+
+        // The overlay thread and what it's animating (only touched on that thread, except the counts read under the lock).
+        Thread _fxThread;
+        Dispatcher _fx;
         FxOverlay _overlay;
         readonly List<Anim> _anims = new List<Anim>();
-        bool _rendering;
+        readonly object _lock = new object();
+        int _running;
+
+        // Pictures of minimized windows, for playing their restore animation (newest last).
+        readonly Dictionary<IntPtr, (BitmapSource Picture, RECT Visible)> _snapshots = new Dictionary<IntPtr, (BitmapSource, RECT)>();
+
+        [DllImport("dwmapi.dll")] static extern int DwmFlush();
 
         public MinimizeEffects(Engine engine) { _engine = engine; }
 
         public bool IsOn => _style != "Off";
+
+        /// <summary>True while an animation is playing (other drawing work can wait so it stays smooth).</summary>
+        public bool IsAnimating { get { lock (_lock) return _running > 0 && (DateTime.UtcNow - _lastStart).TotalSeconds < 3; } }
+        DateTime _lastStart;
 
         public void Configure(WindowLookSettings s)
         {
             _style = Styles.Contains(s?.MinimizeEffect) ? s.MinimizeEffect : "Off";
             _speed = Math.Clamp((s?.MinimizeSpeed ?? 100) / 100.0, 0.25, 4);
             SetWindowsAnimation(!IsOn);
+            if (!IsOn) lock (_lock) _snapshots.Clear();
+        }
+
+        /// <summary>A window closed: drop its picture.</summary>
+        public void Forget(IntPtr h)
+        {
+            lock (_lock) _snapshots.Remove(h);
         }
 
         // ---------------- Windows' own animation ----------------
@@ -50,15 +85,15 @@ namespace MonitorDeck.UI
         const int SPI_GETANIMATION = 0x48, SPI_SETANIMATION = 0x49, SPIF_SENDCHANGE = 0x2;
 
         /// <summary>
-        /// Turns Windows' minimize/maximize animation off while ours runs, and back to how it was otherwise. Not saved to
-        /// the registry, so it can never stay off after a restart.
-        /// </summary>
-        /// <summary>
         /// Remembers on disk what Windows' animation setting was, so it's put back even if MonitorDeck was closed
         /// without a chance to tidy up (a crash or Task Manager): the next start sees the note and restores it.
         /// </summary>
         static string NoteFile => System.IO.Path.Combine(AppPaths.DataDir, "windows-minimize-animation.txt");
 
+        /// <summary>
+        /// Turns Windows' minimize/maximize animation off while ours runs, and back to how it was otherwise. Not saved to
+        /// the registry, so it can never stay off after a restart.
+        /// </summary>
         void SetWindowsAnimation(bool windowsOwn)
         {
             try
@@ -87,60 +122,325 @@ namespace MonitorDeck.UI
             catch (Exception ex) { Log.Error(ex, "Minimize animation setting"); }
         }
 
-        // ---------------- starting an animation ----------------
+        // ---------------- the animation thread ----------------
+
+        void EnsureThread()
+        {
+            if (_fx != null) return;
+            using var ready = new ManualResetEventSlim();
+            _fxThread = new Thread(() =>
+            {
+                _fx = Dispatcher.CurrentDispatcher;
+                _overlay = new FxOverlay();
+                _overlay.Create();
+                ready.Set();
+                Dispatcher.Run();
+            })
+            { IsBackground = true, Name = "MonitorDeck animations", Priority = ThreadPriority.AboveNormal };
+            _fxThread.SetApartmentState(ApartmentState.STA);
+            _fxThread.Start();
+            ready.Wait(3000);
+        }
 
         sealed class Anim
         {
             public IntPtr Source;
-            public readonly List<IntPtr> Thumbs = new List<IntPtr>();
-            public RECT From, To;
-            public int SrcW, SrcH;
             public string Style;
+            public bool Restoring;            // plays backwards, then brings the window back
+            public RECT From, To;             // From: the window (full rect, incl. invisible borders); To: the taskbar button
+            public RECT Visible;              // the window's visible part (what Genie bends)
+            public int SrcW, SrcH;
+            public IntPtr Thumb;              // live picture (Scale/Fade/Drop, and Genie's first moment)
+            public MeshView Mesh;             // Genie's bent picture
+            public int WarmupFrames;          // Genie: frames to wait before the live picture can go (the mesh must be on screen)
             public double Duration;
-            public readonly Stopwatch Clock = Stopwatch.StartNew();
+            public Stopwatch Clock;
+            public Point Origin;
+            public readonly List<double> FrameTimes = new List<double>(); // test builds: how smooth it ran
         }
+
+        int Busy() { lock (_lock) return _running; }
 
         /// <summary>Called when a window starts minimizing.</summary>
         public void OnMinimizeStart(IntPtr h)
         {
-            if (!IsOn || h == IntPtr.Zero || _anims.Count >= 6) return; // "minimize all" shouldn't start dozens at once
+            if (!IsOn || h == IntPtr.Zero || Busy() >= 6) return; // "minimize all" shouldn't start dozens at once
             try
             {
-                if (!WindowUtil.IsAppWindow(h) || _anims.Any(a => a.Source == h)) return;
-                EnsureOverlay();
-                var anim = new Anim { Source = h, Style = _style };
-                if (Win32.DwmRegisterThumbnail(_overlay.Hwnd, h, out var probe) != 0) return;
-                Win32.DwmQueryThumbnailSourceSize(probe, out var size);
-                if (size.x < 20 || size.y < 20) { Win32.DwmUnregisterThumbnail(probe); return; }
-                anim.SrcW = size.x;
-                anim.SrcH = size.y;
-                anim.From = RestoredRect(h, size);
-                anim.To = TargetRect(h, anim.From);
-
-                // Genie needs a funnel along the bar's direction; for side bars a straight scale reads better.
-                bool towardSide = Math.Abs(Center(anim.To).Y - Center(anim.From).Y) < anim.From.Height / 2.0
-                                  && (anim.To.Right < anim.From.Left || anim.To.Left > anim.From.Right);
-                if (anim.Style == "Genie" && towardSide) anim.Style = "Scale";
-
-                // Thin strips (about 4 px) keep the funnel's edges smooth and the content from looking sheared.
-                int count = anim.Style == "Genie" ? Math.Clamp(anim.From.Height / 4, 40, 180) : 1;
-                anim.Thumbs.Add(probe);
-                for (int i = 1; i < count; i++)
-                    if (Win32.DwmRegisterThumbnail(_overlay.Hwnd, h, out var t) == 0) anim.Thumbs.Add(t);
-                anim.Duration = (anim.Style switch { "Genie" => 560, "Scale" => 330, "Fade" => 230, _ => 300 }) / _speed;
-
-                _anims.Add(anim);
-                ShowOverlay();
-                Frame(anim); // first frame right away, so the window doesn't blink out
-                if (!_rendering) { CompositionTarget.Rendering += OnRender; _rendering = true; }
+                if (!WindowUtil.IsAppWindow(h)) return;
+                var target = TargetRect(h);
+                var style = _style;
+                EnsureThread();
+                lock (_lock) { _running++; _lastStart = DateTime.UtcNow; }
+                _fx.BeginInvoke(new Action(() => Start(h, style, target, restoring: false)));
             }
             catch (Exception ex) { Log.Error(ex, "Minimize animation"); }
         }
 
+        /// <summary>
+        /// Restores a minimized window with the animation played backwards out of its taskbar button. Returns false when
+        /// there's nothing to animate, so the caller just restores it normally.
+        /// </summary>
+        public bool AnimateRestore(IntPtr h)
+        {
+            if (!IsOn || h == IntPtr.Zero || !Win32.IsIconic(h) || Busy() >= 6) return false;
+            try
+            {
+                var target = TargetRect(h);
+                var style = _style;
+                EnsureThread();
+                lock (_lock)
+                {
+                    if (_anims.Any(a => a.Source == h)) return true; // already on its way
+                    _running++;
+                    _lastStart = DateTime.UtcNow;
+                }
+                _fx.BeginInvoke(new Action(() => Start(h, style, target, restoring: true)));
+                return true;
+            }
+            catch (Exception ex) { Log.Error(ex, "Restore animation"); return false; }
+        }
+
+        /// <summary>Sets up one animation (on the overlay thread).</summary>
+        void Start(IntPtr h, string style, RECT target, bool restoring)
+        {
+            Anim anim = null;
+            try
+            {
+                if (_anims.Any(x => x.Source == h)) { Done(null, h, false); return; } // Windows sometimes reports one minimize twice
+                if (Win32.DwmRegisterThumbnail(_overlay.Hwnd, h, out var thumb) != 0) { Done(null, h, restoring); return; }
+                Win32.DwmQueryThumbnailSourceSize(thumb, out var size);
+                if (size.x < 20 || size.y < 20) { Win32.DwmUnregisterThumbnail(thumb); Done(null, h, restoring); return; }
+                anim = new Anim { Source = h, Style = style, Restoring = restoring, Thumb = thumb, SrcW = size.x, SrcH = size.y, To = target };
+                (anim.From, anim.Visible) = RestoredRect(h, size);
+
+                // Genie needs a funnel along the bar's direction; for side bars a straight scale reads better.
+                bool towardSide = Math.Abs(Center(anim.To).Y - Center(anim.Visible).Y) < anim.Visible.Height / 2.0
+                                  && (anim.To.Right < anim.Visible.Left || anim.To.Left > anim.Visible.Right);
+                if (anim.Style == "Genie" && towardSide) anim.Style = "Scale";
+                anim.Duration = (anim.Style switch { "Genie" => 520, "Scale" => 330, "Fade" => 230, _ => 300 }) / _speed;
+
+                // Only cover the area the animation passes through: a smaller overlay is much less work to redraw each frame.
+                var area = Union(anim.From, anim.To);
+                foreach (var other in _anims) area = Union(area, Union(other.From, other.To));
+                if (_overlay.ShowOver(Inflate(area, 24)))
+                    foreach (var other in _anims) other.Origin = _overlay.Origin;
+                anim.Origin = _overlay.Origin;
+
+                // Every style draws a copy of the window's picture as a mesh, moved smoothly by the graphics card in step
+                // with the screen. The live picture is only a fallback (a restore with no picture saved from its minimize).
+                {
+                    BitmapSource picture = null;
+                    if (restoring)
+                    {
+                        lock (_lock) if (_snapshots.TryGetValue(h, out var snap)) { picture = snap.Picture; }
+                        if (picture == null && anim.Style == "Genie") anim.Style = "Scale"; // no picture from when it minimized: scale its live picture instead
+                    }
+                    else
+                    {
+                        // Show the live picture exactly where the window was, let it reach the screen, and copy it.
+                        Place(anim.Thumb, Offset(anim.From, anim.Origin), Full(anim), 255);
+                        DwmFlush(); DwmFlush();
+                        picture = ScreenTools.Capture(anim.Visible);
+                        Remember(h, picture, anim.Visible);
+                    }
+                    if (picture != null)
+                    {
+                        anim.Mesh = _overlay.AddMesh(picture);
+                        anim.WarmupFrames = 2;
+                        if (restoring) Hide(anim.Thumb);
+                    }
+                }
+
+                anim.Clock = Stopwatch.StartNew();
+                _anims.Add(anim);
+                Frame(anim);
+                _overlay.Animating(true, OnRendering);
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "Animation start");
+                if (anim != null) Finish(anim); else Done(null, h, restoring);
+            }
+        }
+
+        /// <summary>Keeps a smaller copy of a minimized window's picture for its restore animation.</summary>
+        void Remember(IntPtr h, BitmapSource picture, RECT visible)
+        {
+            BitmapSource keep = picture;
+            if (picture.PixelWidth > 1280)
+            {
+                double k = 1280.0 / picture.PixelWidth;
+                keep = new TransformedBitmap(picture, new ScaleTransform(k, k));
+                keep.Freeze();
+            }
+            lock (_lock)
+            {
+                _snapshots.Remove(h);
+                _snapshots[h] = (keep, visible);
+                while (_snapshots.Count > 12) _snapshots.Remove(_snapshots.Keys.First());
+            }
+        }
+
+        // ---------------- frames ----------------
+
+        void OnRendering(object sender, EventArgs e)
+        {
+            foreach (var a in _anims.ToList())
+            {
+                try
+                {
+                    if (a.WarmupFrames > 0)
+                    {
+                        // The mesh is on screen now; the live picture underneath can go.
+                        if (--a.WarmupFrames == 0 && a.Mesh != null) Hide(a.Thumb);
+                    }
+                    if (a.Clock.Elapsed.TotalMilliseconds >= a.Duration) Finish(a);
+                    else Frame(a);
+                }
+                catch (Exception ex) { Log.Error(ex, "Animation frame"); Finish(a); }
+            }
+            if (_anims.Count == 0) _overlay.Animating(false, OnRendering);
+        }
+
+        void Frame(Anim a)
+        {
+            a.FrameTimes.Add(a.Clock.Elapsed.TotalMilliseconds);
+            double t = Clamp01(a.Clock.Elapsed.TotalMilliseconds / a.Duration);
+            if (a.Restoring) t = 1 - t; // the same path, backwards
+            var o = a.Origin;
+            switch (a.Style)
+            {
+                case "Genie":
+                    if (a.Mesh != null) GenieMesh(a, t);
+                    break;
+                case "Scale":
+                {
+                    double e = EaseInOut(t);
+                    Draw(a, Lerp(Base(a), a.To, e), t < 0.75 ? 1 : 1 - (t - 0.75) / 0.25 * 0.8);
+                    break;
+                }
+                case "Fade":
+                {
+                    double e = EaseOut(t);
+                    Draw(a, Shrink(Base(a), 1 - 0.08 * e), 1 - e);
+                    break;
+                }
+                default: // Drop
+                {
+                    double e = EaseIn(t);
+                    var r = Shrink(Base(a), 1 - 0.12 * e);
+                    int dy = (int)(Math.Min(140, a.From.Height * 0.25) * e);
+                    Draw(a, new RECT(r.Left, r.Top + dy, r.Right, r.Bottom + dy), 1 - EaseOut(t));
+                    break;
+                }
+            }
+        }
+
+        /// <summary>Where the window starts: its visible part for the copied picture, its full rectangle for the live one.</summary>
+        static RECT Base(Anim a) => a.Mesh != null ? a.Visible : a.From;
+
+        /// <summary>Draws the window as a flat rectangle (Scale, Fade, Drop), with the copied picture or else the live one.</summary>
+        static void Draw(Anim a, RECT r, double opacity)
+        {
+            if (a.Mesh == null)
+            {
+                Place(a.Thumb, Offset(r, a.Origin), Full(a), (byte)Math.Round(255 * Clamp01(opacity)));
+                return;
+            }
+            var m = a.Mesh;
+            for (int row = 0; row <= m.Rows; row++)
+                m.SetRow(row, r.Left - a.Origin.X, r.Right - a.Origin.X, r.Top + (double)(r.Bottom - r.Top) * row / m.Rows - a.Origin.Y);
+            m.Commit(opacity);
+        }
+
+        /// <summary>
+        /// The genie: the window's sides first curve into a funnel ending at the button, then the picture slides down
+        /// the funnel and squeezes into the button. The picture is one mesh the graphics card bends smoothly, so there
+        /// are no steps or tearing. (Mirrored for a bar at the top.)
+        /// </summary>
+        void GenieMesh(Anim a, double t)
+        {
+            var v = a.Visible;
+            double x0 = v.Left, x1 = v.Right, y0 = v.Top, y1 = v.Bottom;
+            double ty = Center(a.To).Y;
+            bool up = ty < (y0 + y1) / 2;
+            double iconW = Math.Max(16, a.To.Width * 0.7), tcx = Center(a.To).X;
+            double tl = tcx - iconW / 2, tr = tcx + iconW / 2;
+
+            // Work in "down" space, where the button is below the window.
+            double Y0 = up ? -y1 : y0, Y1 = up ? -y0 : y1, TY = up ? -ty : ty;
+            double span = Math.Max(1, TY - Y0);
+            double curve = EaseOut(Clamp01(t / 0.4));             // phase 1: sides bend into a funnel
+            double slide = EaseInOut(Clamp01((t - 0.18) / 0.82)); // phase 2: the picture pours into the button
+            double shift = slide * (TY - Y0);
+
+            var m = a.Mesh;
+            for (int r = 0; r <= m.Rows; r++)
+            {
+                double s = (double)r / m.Rows;            // 0 = top of the window, 1 = bottom
+                double vd = up ? 1 - s : s;               // the same row in "down" space
+                double yd = Math.Min(TY, Y0 + vd * (Y1 - Y0) + shift);
+                double f = Smooth((yd - Y0) / span) * curve;
+                double left = x0 + (tl - x0) * f, right = x1 + (tr - x1) * f;
+                double y = up ? -yd : yd;
+                m.SetRow(r, left - a.Origin.X, right - a.Origin.X, y - a.Origin.Y);
+            }
+            m.Commit(t < 0.88 ? 1 : 1 - (t - 0.88) / 0.12);
+        }
+
+        /// <summary>Ends an animation: tidies up and, for a restore, brings the real window back.</summary>
+        void Finish(Anim a)
+        {
+#if DEBUG
+            if (a.FrameTimes.Count > 1)
+            {
+                var gaps = a.FrameTimes.Zip(a.FrameTimes.Skip(1), (x, y) => y - x).ToList();
+                System.IO.File.AppendAllText(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "md-fx.txt"),
+                    $"[{WindowUtil.GetTitle(a.Source)} {a.Source}] {(a.Restoring ? "restore " : "")}{a.Style} {a.Duration:0}ms mesh={a.Mesh != null} frames={a.FrameTimes.Count} avgGap={gaps.Average():0.0} maxGap={gaps.Max():0.0} over25ms={gaps.Count(g => g > 25)} gaps=[{string.Join(",", gaps.Select(g => g.ToString("0")))}]\n");
+            }
+#endif
+            _anims.Remove(a);
+            if (a.Restoring)
+            {
+                // Bring the window back first, then clear the animation a moment later, so there's no gap in between.
+                _ui.BeginInvoke(new Action(() => WindowUtil.Activate(a.Source)));
+                var t = new DispatcherTimer(DispatcherPriority.Normal, _fx) { Interval = TimeSpan.FromMilliseconds(60) };
+                t.Tick += (s, e) => { t.Stop(); Cleanup(a); };
+                t.Start();
+            }
+            else Cleanup(a);
+        }
+
+        void Cleanup(Anim a)
+        {
+            if (a.Thumb != IntPtr.Zero) Win32.DwmUnregisterThumbnail(a.Thumb);
+            a.Thumb = IntPtr.Zero;
+            if (a.Mesh != null) _overlay.RemoveMesh(a.Mesh);
+            a.Mesh = null;
+            Done(a, a.Source, a.Restoring);
+        }
+
+        void Done(Anim a, IntPtr h, bool restoring)
+        {
+            bool idle;
+            lock (_lock) { _running = Math.Max(0, _running - 1); idle = _running == 0; }
+            if (a == null && restoring) _ui.BeginInvoke(new Action(() => WindowUtil.Activate(h))); // couldn't animate: just restore it
+            if (idle && _anims.Count == 0) _overlay.HideNow();
+        }
+
+        // ---------------- geometry ----------------
+
         static Point Center(RECT r) => new Point(r.Left + r.Width / 2.0, r.Top + r.Height / 2.0);
 
-        /// <summary>Where the window was before it minimized (normal or maximized), in screen pixels.</summary>
-        static RECT RestoredRect(IntPtr h, PSIZE size)
+        [DllImport("user32.dll")] static extern int GetSystemMetricsForDpi(int index, uint dpi);
+        [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr hwnd);
+
+        /// <summary>
+        /// Where the window was before it minimized (normal or maximized), in screen pixels: the full window rectangle
+        /// and the part you actually see (without the invisible resize borders Windows adds around it).
+        /// </summary>
+        static (RECT Full, RECT Visible) RestoredRect(IntPtr h, PSIZE size)
         {
             var mon = Monitors.FromWindow(h);
             var wp = new WINDOWPLACEMENT { length = Marshal.SizeOf<WINDOWPLACEMENT>() };
@@ -149,20 +449,32 @@ namespace MonitorDeck.UI
             {
                 var w = mon.WorkArea;
                 int bx = (size.x - w.Width) / 2, by = (size.y - w.Height) / 2;
-                return new RECT(w.Left - bx, w.Top - by, w.Left - bx + size.x, w.Top - by + size.y);
+                return (new RECT(w.Left - bx, w.Top - by, w.Left - bx + size.x, w.Top - by + size.y), w);
             }
-            // Normal position is in "workspace" coordinates (shifted by a taskbar on the left/top) unless it's a tool window.
+            // The normal position is in "workspace" coordinates (shifted by a taskbar on the left/top) unless it's a tool window.
             var r = wp.rcNormalPosition;
             if ((Win32.GetExStyle(h) & Win32.WS_EX_TOOLWINDOW) == 0)
             {
                 int dx = mon.WorkArea.Left - mon.Bounds.Left, dy = mon.WorkArea.Top - mon.Bounds.Top;
                 r = new RECT(r.Left + dx, r.Top + dy, r.Right + dx, r.Bottom + dy);
             }
-            return new RECT(r.Left, r.Top, r.Left + size.x, r.Top + size.y);
+            var full = new RECT(r.Left, r.Top, r.Left + size.x, r.Top + size.y);
+            // Resizable windows have invisible borders on the left, right and bottom (Windows 10/11).
+            int border = 0;
+            const long WS_THICKFRAME = 0x00040000;
+            if ((Win32.GetWindowLongPtr(h, -16).ToInt64() & WS_THICKFRAME) != 0)
+            {
+                uint dpi = GetDpiForWindow(h);
+                if (dpi == 0) dpi = 96;
+                border = Math.Max(0, GetSystemMetricsForDpi(32, dpi) + GetSystemMetricsForDpi(92, dpi) - 1); // SM_CXSIZEFRAME + SM_CXPADDEDBORDER
+            }
+            var visible = new RECT(full.Left + border, full.Top, full.Right - border, full.Bottom - border);
+            if (visible.Width < 20 || visible.Height < 20) visible = full;
+            return (full, visible);
         }
 
         /// <summary>The window's taskbar button, or the middle of the bottom of its screen if no bar shows it.</summary>
-        RECT TargetRect(IntPtr h, RECT from)
+        RECT TargetRect(IntPtr h)
         {
             var icon = _engine.Taskbars.IconRectFor(h);
             if (icon is RECT r && r.Width > 0) return r;
@@ -171,106 +483,11 @@ namespace MonitorDeck.UI
             return new RECT(cx - 22, m.Bottom - 44, cx + 22, m.Bottom);
         }
 
-        // ---------------- drawing ----------------
-
-        void OnRender(object sender, EventArgs e)
-        {
-            foreach (var a in _anims.ToList())
-            {
-                if (a.Clock.Elapsed.TotalMilliseconds >= a.Duration) Finish(a);
-                else Frame(a);
-            }
-            if (_anims.Count == 0)
-            {
-                CompositionTarget.Rendering -= OnRender;
-                _rendering = false;
-                _overlay?.HideNow();
-            }
-        }
-
-        void Finish(Anim a)
-        {
-            foreach (var t in a.Thumbs) Win32.DwmUnregisterThumbnail(t);
-            _anims.Remove(a);
-        }
-
-        static double Clamp01(double v) => v < 0 ? 0 : v > 1 ? 1 : v;
-        static double EaseIn(double t) => t * t * t;
-        static double EaseOut(double t) => 1 - Math.Pow(1 - t, 3);
-        static double EaseInOut(double t) => t < 0.5 ? 4 * t * t * t : 1 - Math.Pow(-2 * t + 2, 3) / 2;
-        static double Smooth(double t) { t = Clamp01(t); return t * t * (3 - 2 * t); }
-
-        void Frame(Anim a)
-        {
-            double t = Clamp01(a.Clock.Elapsed.TotalMilliseconds / a.Duration);
-            var o = _overlay.Origin;
-            switch (a.Style)
-            {
-                case "Genie": Genie(a, t, o); break;
-                case "Scale":
-                {
-                    double e = EaseInOut(t);
-                    var r = Lerp(a.From, a.To, e);
-                    Show(a.Thumbs[0], Offset(r, o), Full(a), (byte)(255 * (t < 0.75 ? 1 : 1 - (t - 0.75) / 0.25 * 0.8)));
-                    break;
-                }
-                case "Fade":
-                {
-                    double e = EaseOut(t);
-                    Show(a.Thumbs[0], Offset(Shrink(a.From, 1 - 0.08 * e), o), Full(a), (byte)(255 * (1 - e)));
-                    break;
-                }
-                default: // Drop
-                {
-                    double e = EaseIn(t);
-                    var r = Shrink(a.From, 1 - 0.12 * e);
-                    int dy = (int)(Math.Min(140, a.From.Height * 0.25) * e);
-                    Show(a.Thumbs[0], Offset(new RECT(r.Left, r.Top + dy, r.Right, r.Bottom + dy), o), Full(a), (byte)(255 * (1 - EaseOut(t))));
-                    break;
-                }
-            }
-        }
-
-        /// <summary>
-        /// The macOS-style genie: the window is cut into horizontal strips. Its sides first curve into a funnel that ends
-        /// at the button, then the content slides down the funnel and squeezes into the button. (Mirrored for a top bar.)
-        /// </summary>
-        static void Genie(Anim a, double t, Point o)
-        {
-            int n = a.Thumbs.Count;
-            double x0 = a.From.Left, x1 = a.From.Right, y0 = a.From.Top, y1 = a.From.Bottom;
-            double ty = Center(a.To).Y;
-            bool up = ty < (y0 + y1) / 2; // bar at the top: work upside down
-            double iconW = Math.Max(16, a.To.Width * 0.7), tcx = Center(a.To).X;
-            double tl = tcx - iconW / 2, tr = tcx + iconW / 2;
-
-            // In "down" space the button is below the window.
-            double Y0 = up ? -y1 : y0, Y1 = up ? -y0 : y1, TY = up ? -ty : ty;
-            double span = Math.Max(1, TY - Y0);
-            double curve = EaseOut(Clamp01(t / 0.4));           // phase 1: sides bend into a funnel
-            double slide = EaseInOut(Clamp01((t - 0.18) / 0.82)); // phase 2: content pours into the button
-            double shift = slide * (TY - Y0);
-            byte opacity = (byte)(255 * (t < 0.85 ? 1 : 1 - (t - 0.85) / 0.15));
-
-            for (int i = 0; i < n; i++)
-            {
-                double v0 = (double)i / n, v1 = (double)(i + 1) / n;
-                double ya = Math.Min(TY, Y0 + v0 * (Y1 - Y0) + shift);
-                double yb = Math.Min(TY, Y0 + v1 * (Y1 - Y0) + shift);
-                if (yb - ya < 0.6) { Hide(a.Thumbs[i]); continue; }
-                double f = Smooth(((ya + yb) / 2 - Y0) / span) * curve;
-                double left = x0 + (tl - x0) * f, right = x1 + (tr - x1) * f;
-                if (right - left < 1) right = left + 1;
-                double top = up ? -yb : ya, bottom = up ? -ya : yb;
-                // Which rows of the real window this strip shows (flipped when working upside down).
-                double s0 = up ? 1 - v1 : v0, s1 = up ? 1 - v0 : v1;
-                var src = new RECT(0, (int)Math.Round(s0 * a.SrcH), a.SrcW, (int)Math.Round(s1 * a.SrcH));
-                var dst = new RECT((int)Math.Round(left - o.X), (int)Math.Floor(top - o.Y), (int)Math.Round(right - o.X), (int)Math.Ceiling(bottom - o.Y));
-                Show(a.Thumbs[i], dst, src, opacity);
-            }
-        }
-
         static RECT Full(Anim a) => new RECT(0, 0, a.SrcW, a.SrcH);
+
+        static RECT Union(RECT a, RECT b) => new RECT(Math.Min(a.Left, b.Left), Math.Min(a.Top, b.Top), Math.Max(a.Right, b.Right), Math.Max(a.Bottom, b.Bottom));
+
+        static RECT Inflate(RECT r, int by) => new RECT(r.Left - by, r.Top - by, r.Right + by, r.Bottom + by);
 
         static RECT Offset(RECT r, Point o) => new RECT(r.Left - (int)o.X, r.Top - (int)o.Y, r.Right - (int)o.X, r.Bottom - (int)o.Y);
 
@@ -285,7 +502,13 @@ namespace MonitorDeck.UI
             return new RECT((int)(c.X - w), (int)(c.Y - h), (int)(c.X + w), (int)(c.Y + h));
         }
 
-        static void Show(IntPtr thumb, RECT dst, RECT src, byte opacity)
+        static double Clamp01(double v) => v < 0 ? 0 : v > 1 ? 1 : v;
+        static double EaseIn(double t) => t * t * t;
+        static double EaseOut(double t) => 1 - Math.Pow(1 - t, 3);
+        static double EaseInOut(double t) => t < 0.5 ? 4 * t * t * t : 1 - Math.Pow(-2 * t + 2, 3) / 2;
+        static double Smooth(double t) { t = Clamp01(t); return t * t * (3 - 2 * t); }
+
+        static void Place(IntPtr thumb, RECT dst, RECT src, byte opacity)
         {
             var p = new DWM_THUMBNAIL_PROPERTIES
             {
@@ -301,44 +524,97 @@ namespace MonitorDeck.UI
 
         static void Hide(IntPtr thumb)
         {
+            if (thumb == IntPtr.Zero) return;
             var p = new DWM_THUMBNAIL_PROPERTIES { dwFlags = 0x8, fVisible = false };
             Win32.DwmUpdateThumbnailProperties(thumb, ref p);
         }
 
-        // ---------------- the overlay ----------------
-
-        void EnsureOverlay()
-        {
-            if (_overlay != null) return;
-            _overlay = new FxOverlay();
-            _overlay.Create();
-        }
-
-        void ShowOverlay()
-        {
-            var all = Monitors.GetAll();
-            var r = new RECT(all.Min(m => m.Bounds.Left), all.Min(m => m.Bounds.Top), all.Max(m => m.Bounds.Right), all.Max(m => m.Bounds.Bottom));
-            _overlay.ShowOver(r);
-        }
-
         public void Dispose()
         {
-            foreach (var a in _anims.ToList()) Finish(a);
-            if (_rendering) { CompositionTarget.Rendering -= OnRender; _rendering = false; }
-            _overlay?.Close();
-            _overlay = null;
+            try
+            {
+                _fx?.Invoke(new Action(() =>
+                {
+                    foreach (var a in _anims.ToList()) { if (a.Thumb != IntPtr.Zero) Win32.DwmUnregisterThumbnail(a.Thumb); }
+                    _anims.Clear();
+                    _overlay?.Close();
+                }), TimeSpan.FromSeconds(1));
+                _fx?.InvokeShutdown();
+            }
+            catch { }
             SetWindowsAnimation(true);
         }
 
+        // ---------------- the bent picture ----------------
+
+        /// <summary>A picture drawn as a grid the graphics card can bend: each row's left and right edge can move.</summary>
+        sealed class MeshView
+        {
+            public const int Cols = 8;
+            public int Rows { get; }
+            public ModelVisual3D Visual { get; }
+            readonly MeshGeometry3D _mesh = new MeshGeometry3D();
+            readonly Point3D[] _points;
+            readonly ImageBrush _brush;
+
+            public MeshView(BitmapSource picture, int rows)
+            {
+                Rows = rows;
+                _points = new Point3D[(rows + 1) * (Cols + 1)];
+                var uv = new PointCollection(_points.Length);
+                var idx = new Int32Collection(rows * Cols * 6);
+                for (int r = 0; r <= rows; r++)
+                    for (int c = 0; c <= Cols; c++)
+                        uv.Add(new Point((double)c / Cols, (double)r / rows));
+                for (int r = 0; r < rows; r++)
+                    for (int c = 0; c < Cols; c++)
+                    {
+                        int tl = r * (Cols + 1) + c, tr = tl + 1, bl = tl + Cols + 1, br = bl + 1;
+                        idx.Add(tl); idx.Add(bl); idx.Add(tr);
+                        idx.Add(tr); idx.Add(bl); idx.Add(br);
+                    }
+                uv.Freeze();
+                idx.Freeze();
+                _mesh.TextureCoordinates = uv;
+                _mesh.TriangleIndices = idx;
+                _brush = new ImageBrush(picture) { Stretch = Stretch.Fill };
+                RenderOptions.SetBitmapScalingMode(_brush, BitmapScalingMode.Linear);
+                // Lit by a plain white light (added once to the scene), so the picture shows at its real colors.
+                var material = new DiffuseMaterial(_brush);
+                Visual = new ModelVisual3D { Content = new GeometryModel3D(_mesh, material) { BackMaterial = material } };
+            }
+
+            /// <summary>Sets one row: its left and right edge and height on the overlay (pixels; y grows downwards).</summary>
+            public void SetRow(int r, double left, double right, double y)
+            {
+                for (int c = 0; c <= Cols; c++)
+                    _points[r * (Cols + 1) + c] = new Point3D(left + (right - left) * c / Cols, -y, 0);
+            }
+
+            public void Commit(double opacity)
+            {
+                var pts = new Point3DCollection(_points);
+                pts.Freeze();
+                _mesh.Positions = pts;
+                _brush.Opacity = Math.Clamp(opacity, 0, 1);
+            }
+        }
+
+        // ---------------- the overlay ----------------
+
         /// <summary>
-        /// A borderless, fully see-through window over every screen that the animation's window pictures are drawn on.
-        /// It can't be a "layered" see-through window (those can't show live window pictures), so it uses the glass
-        /// trick instead: the frame is extended over the whole window and the background left clear.
+        /// A borderless, fully see-through window over every screen that the animations are drawn on. It can't be a
+        /// "layered" see-through window (those can't show live window pictures), so it uses the glass trick instead:
+        /// the frame is extended over the whole window and the background left clear.
         /// </summary>
         sealed class FxOverlay : Window
         {
             public IntPtr Hwnd { get; private set; }
             public Point Origin { get; private set; }
+            readonly Viewport3D _view = new Viewport3D { ClipToBounds = false, IsHitTestVisible = false };
+            readonly OrthographicCamera _camera = new OrthographicCamera { LookDirection = new Vector3D(0, 0, -1), UpDirection = new Vector3D(0, 1, 0), NearPlaneDistance = 0.1, FarPlaneDistance = 1000 };
+            bool _hooked;
+            RECT _area;
 
             [StructLayout(LayoutKind.Sequential)] struct MARGINS { public int L, R, T, B; }
             [DllImport("dwmapi.dll")] static extern int DwmExtendFrameIntoClientArea(IntPtr hwnd, ref MARGINS m);
@@ -356,6 +632,10 @@ namespace MonitorDeck.UI
                 WindowStartupLocation = WindowStartupLocation.Manual;
                 Left = -32000; Top = -32000; Width = 1; Height = 1;
                 Title = "MonitorDeck animation";
+                _view.Camera = _camera;
+                _view.Children.Add(new ModelVisual3D { Content = new AmbientLight(Colors.White) });
+                RenderOptions.SetEdgeMode(_view, EdgeMode.Unspecified);
+                Content = _view;
             }
 
             public void Create()
@@ -369,15 +649,59 @@ namespace MonitorDeck.UI
                 int square = 1; DwmSetWindowAttribute(Hwnd, 33, ref square, 4); // no rounded corners
                 var m = new MARGINS { L = -1, R = -1, T = -1, B = -1 };
                 DwmExtendFrameIntoClientArea(Hwnd, ref m);
+                Show();
+                Win32.ShowWindow(Hwnd, 0);
             }
 
-            public void ShowOver(RECT r)
+            /// <summary>
+            /// Covers an area of the screen (pixels), with the 3D camera set so 1 unit = 1 screen pixel. While already
+            /// showing it only ever grows, so running animations keep their place. Returns true if the origin moved.
+            /// </summary>
+            public bool ShowOver(RECT need)
             {
-                Origin = new Point(r.Left, r.Top);
-                Win32.SetWindowPos(Hwnd, Win32.HWND_TOPMOST, r.Left, r.Top, r.Width, r.Height, Win32.SWP_NOACTIVATE | Win32.SWP_SHOWWINDOW);
+                bool visible = Win32.IsWindowVisible(Hwnd);
+                var r = visible ? new RECT(Math.Min(need.Left, _area.Left), Math.Min(need.Top, _area.Top), Math.Max(need.Right, _area.Right), Math.Max(need.Bottom, _area.Bottom)) : need;
+                bool moved = false;
+                if (!visible || r.Left != _area.Left || r.Top != _area.Top || r.Width != _area.Width || r.Height != _area.Height)
+                {
+                    moved = r.Left != _area.Left || r.Top != _area.Top;
+                    _area = r;
+                    Origin = new Point(r.Left, r.Top);
+                    Win32.SetWindowPos(Hwnd, Win32.HWND_TOPMOST, r.Left, r.Top, r.Width, r.Height, Win32.SWP_NOACTIVATE | Win32.SWP_SHOWWINDOW);
+                    _camera.Width = r.Width;
+                    _camera.Position = new Point3D(r.Width / 2.0, -r.Height / 2.0, 10);
+                    UpdateLayout();
+                }
+                return moved;
             }
 
-            public void HideNow() => Win32.ShowWindow(Hwnd, 0);
+            public MeshView AddMesh(BitmapSource picture)
+            {
+                int rows = Math.Clamp(picture.PixelHeight / 10, 24, 96);
+                var mesh = new MeshView(picture, rows);
+                _view.Children.Add(mesh.Visual);
+                return mesh;
+            }
+
+            public void RemoveMesh(MeshView mesh) => _view.Children.Remove(mesh.Visual);
+
+            /// <summary>Removes every picture but keeps the light.</summary>
+            void ClearMeshes()
+            {
+                for (int i = _view.Children.Count - 1; i >= 1; i--) _view.Children.RemoveAt(i);
+            }
+
+            public void Animating(bool on, EventHandler tick)
+            {
+                if (on && !_hooked) { CompositionTarget.Rendering += tick; _hooked = true; }
+                else if (!on && _hooked) { CompositionTarget.Rendering -= tick; _hooked = false; }
+            }
+
+            public void HideNow()
+            {
+                ClearMeshes();
+                Win32.ShowWindow(Hwnd, 0);
+            }
 
             IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
             {

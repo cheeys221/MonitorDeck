@@ -51,7 +51,15 @@ namespace MonitorDeck.UI
         public TaskbarManager(Engine engine)
         {
             _engine = engine;
-            _debounce.Tick += (s, e) => { _debounce.Stop(); RefreshNow(); };
+            _debounce.Tick += (s, e) =>
+            {
+                // A minimize/restore animation is playing: all of MonitorDeck's windows share one drawing thread, so
+                // redrawing the bar now would make the animation stutter. Wait until it's done.
+                if (_engine.MinimizeFx?.IsAnimating == true) { _debounce.Interval = TimeSpan.FromMilliseconds(60); return; }
+                _debounce.Interval = TimeSpan.FromMilliseconds(150);
+                _debounce.Stop();
+                RefreshNow();
+            };
             _watch.Tick += (s, e) => Watch();
             _previewShow.Tick += (s, e) => { _previewShow.Stop(); ShowPendingPreview(); };
             _previewHide.Tick += (s, e) => { _previewHide.Stop(); _preview?.HideNow(); };
@@ -433,6 +441,8 @@ namespace MonitorDeck.UI
         {
             var (bar, anchor, windows) = _pendingPreview;
             if (bar == null || !anchor.IsVisible || !bar.IsVisible) return;
+            // No previews popping up in the middle of a minimize/restore animation (it would make it stutter).
+            if (_engine.MinimizeFx?.IsAnimating == true) return;
             _preview ??= new PreviewPopup(this);
             _preview.ShowFor(bar, anchor, windows.Where(Win32.IsWindow).Take(4).ToList());
         }
@@ -739,18 +749,49 @@ namespace MonitorDeck.UI
         static Color ColorOf(Brush b) => (b as SolidColorBrush)?.Color ?? Colors.Transparent;
 
         /// <summary>Animates a brush's color (or just sets it when animations are off).</summary>
+        /// <summary>
+        /// While a minimize/restore animation plays, the bar's own little animations jump straight to their end:
+        /// the bar is a see-through window, so each animated frame means redrawing all of it, and all of MonitorDeck's
+        /// windows share one drawing thread with the minimize animation.
+        /// </summary>
+        bool Calm => _manager.Engine.MinimizeFx?.IsAnimating == true;
+
         void FadeColor(SolidColorBrush brush, Color to, double ms = 140)
         {
-            if (!Anim) { brush.BeginAnimation(SolidColorBrush.ColorProperty, null); brush.Color = to; return; }
+            if (!Anim || Calm) { brush.BeginAnimation(SolidColorBrush.ColorProperty, null); brush.Color = to; return; }
             brush.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(to, TimeSpan.FromMilliseconds(ms)) { EasingFunction = EaseOut });
         }
 
         void AnimateScale(ScaleTransform st, double to, double ms, IEasingFunction ease)
         {
             if (!Anim) return;
+            if (Calm) { SetScale(st, to); return; }
             var a = new DoubleAnimation(to, TimeSpan.FromMilliseconds(ms)) { EasingFunction = ease };
             st.BeginAnimation(ScaleTransform.ScaleXProperty, a);
             st.BeginAnimation(ScaleTransform.ScaleYProperty, a);
+        }
+
+        static void SetScale(ScaleTransform st, double to)
+        {
+            st.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+            st.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+            st.ScaleX = st.ScaleY = to;
+        }
+
+        /// <summary>Ends any button press/hover animations on the bar right away (a restore animation is about to play).</summary>
+        void SettleAnimations()
+        {
+            foreach (var el in _pinned.Children.OfType<FrameworkElement>().Concat(_items.Children.OfType<FrameworkElement>()))
+            {
+                var st = el.RenderTransform as ScaleTransform ?? (el.RenderTransform as TransformGroup)?.Children.OfType<ScaleTransform>().FirstOrDefault();
+                if (st != null) SetScale(st, 1);
+                if (el is Border b && b.Background is SolidColorBrush brush && !brush.IsFrozen)
+                {
+                    var now = brush.Color;
+                    brush.BeginAnimation(SolidColorBrush.ColorProperty, null);
+                    brush.Color = now;
+                }
+            }
         }
 
         /// <summary>
@@ -2122,12 +2163,19 @@ namespace MonitorDeck.UI
             {
                 var h = group[0];
                 if (h == fg && !Win32.IsIconic(h)) Win32.ShowWindow(h, Win32.SW_MINIMIZE);
-                else WindowUtil.Activate(h);
+                else ActivateAnimated(h);
                 return;
             }
             // Several windows of one app: cycle through them.
             int i = group.IndexOf(fg);
-            WindowUtil.Activate(group[(i + 1) % group.Count]);
+            ActivateAnimated(group[(i + 1) % group.Count]);
+        }
+
+        /// <summary>Brings a window forward; a minimized one flies out of its button first (if a minimize animation is on).</summary>
+        void ActivateAnimated(IntPtr h)
+        {
+            if (Win32.IsIconic(h) && _manager.Engine.MinimizeFx?.AnimateRestore(h) == true) { SettleAnimations(); return; }
+            WindowUtil.Activate(h);
         }
 
         void ShowItemMenu(List<IntPtr> group, FrameworkElement anchor)
