@@ -79,8 +79,41 @@ namespace MonitorDeck.UI
         }
 
         /// <summary>Shows the panel and places its top-left corner at a screen point (pixels).</summary>
-        public void ShowAtPixels(Func<int, int, (int X, int Y)> place, bool activate = true)
+        Func<int, int, (int X, int Y)> _keepPlaced;
+        bool _sizeHooked, _needsReplace;
+
+        /// <summary>Puts the panel back where its placement says it belongs for its current size.</summary>
+        void Replace()
         {
+            if (_keepPlaced == null || Hwnd == IntPtr.Zero || _closing) return;
+            Win32.GetWindowRect(Hwnd, out var r);
+            var (nx, ny) = _keepPlaced(r.Width, r.Height);
+            if (nx == r.Left && ny == r.Top) return;
+            Win32.SetWindowPos(Hwnd, IntPtr.Zero, nx, ny, 0, 0, Win32.SWP_NOSIZE | Win32.SWP_NOZORDER | Win32.SWP_NOACTIVATE);
+            // Keep WPF's idea of the position in step so its next resize starts from the right spot.
+            var src = PresentationSource.FromVisual(this);
+            if (src?.CompositionTarget != null)
+            {
+                var m = src.CompositionTarget.TransformFromDevice;
+                var p = m.Transform(new Point(nx, ny));
+                Left = p.X;
+                Top = p.Y;
+            }
+        }
+
+        /// <param name="keepPlaced">Re-run <paramref name="place"/> whenever the panel's size changes (content that loads
+        /// after opening), so it stays attached to its button instead of growing off the screen.</param>
+        public void ShowAtPixels(Func<int, int, (int X, int Y)> place, bool activate = true, bool keepPlaced = false)
+        {
+            _keepPlaced = keepPlaced ? place : null;
+            if (keepPlaced && !_sizeHooked)
+            {
+                _sizeHooked = true;
+                // Run after WPF has finished resizing (it places see-through windows itself as part of that),
+                // otherwise our move gets undone.
+                SizeChanged += (s, e) => Dispatcher.BeginInvoke(new Action(Replace), System.Windows.Threading.DispatcherPriority.Background);
+                LayoutUpdated += (s, e) => { if (_needsReplace) { _needsReplace = false; Dispatcher.BeginInvoke(new Action(Replace), System.Windows.Threading.DispatcherPriority.Background); } };
+            }
             ShowActivated = activate;
             Show();
             UpdateLayout();
@@ -100,7 +133,8 @@ namespace MonitorDeck.UI
         public void ShowNear(RECT anchor, string edge, bool activate = true)
         {
             var mon = Monitors.FromPoint(anchor.Left + anchor.Width / 2, anchor.Top + anchor.Height / 2);
-            var work = mon.Bounds;
+            // Stay inside the usable area: above (or beside) the taskbar, never under it or off the screen.
+            var work = mon.WorkArea.Width > 0 && mon.WorkArea.Height > 0 ? mon.WorkArea : mon.Bounds;
             ShowAtPixels((w, h) =>
             {
                 int gap = 8;
@@ -115,13 +149,13 @@ namespace MonitorDeck.UI
                 x = Math.Clamp(x, work.Left + gap, Math.Max(work.Left + gap, work.Right - w - gap));
                 y = Math.Clamp(y, work.Top + gap, Math.Max(work.Top + gap, work.Bottom - h - gap));
                 return (x, y);
-            }, activate);
+            }, activate, keepPlaced: true);
         }
 
         /// <summary>Opens centered on a monitor, a little above the middle.</summary>
         public void ShowCentered(MonitorInfo m, double fromTop = 0.25, bool activate = true)
         {
-            ShowAtPixels((w, h) => (m.WorkArea.Left + (m.WorkArea.Width - w) / 2, m.WorkArea.Top + (int)((m.WorkArea.Height - h) * fromTop)), activate);
+            ShowAtPixels((w, h) => (m.WorkArea.Left + (m.WorkArea.Width - w) / 2, m.WorkArea.Top + (int)((m.WorkArea.Height - h) * fromTop)), activate, keepPlaced: true);
         }
 
         void PlayOpen()
