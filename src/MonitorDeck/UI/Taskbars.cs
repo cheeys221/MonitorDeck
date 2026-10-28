@@ -311,6 +311,24 @@ namespace MonitorDeck.UI
             return added;
         }
 
+        /// <summary>
+        /// Where a window's taskbar button is, preferring the bar on the window's own monitor (for animations that fly
+        /// a window into its button). Null if no bar shows it.
+        /// </summary>
+        public RECT? IconRectFor(IntPtr h)
+        {
+            var mon = Win32.MonitorFromWindow(h, Win32.MONITOR_DEFAULTTONEAREST);
+            RECT? any = null;
+            foreach (var b in _bars)
+            {
+                var r = b.IconRectFor(h);
+                if (r == null) continue;
+                if (b.Monitor.Handle == mon) return r;
+                any ??= r;
+            }
+            return any;
+        }
+
         /// <summary>Saves the pinned icons in the order they were dragged into (on every bar).</summary>
         public void ReorderPins(List<string> order)
         {
@@ -1932,10 +1950,32 @@ namespace MonitorDeck.UI
             catch (Exception ex) { Log.Error(ex, "Launch " + path); }
         }
 
+        /// <summary>Does this bar show a button for the window (setting: all taskbars, main + where open, or only where open)?</summary>
+        bool ShowsWindow(IntPtr h)
+        {
+            bool here = Win32.MonitorFromWindow(h, Win32.MONITOR_DEFAULTTONEAREST) == _monitor.Handle;
+            return _s.WindowsOn switch
+            {
+                "Only the taskbar where it's open" => here,
+                "Main taskbar and the one where it's open" => here || _monitor.IsPrimary,
+                _ => true,
+            };
+        }
+
+        /// <summary>Where the button for a window is on screen (pixels), or null if this bar doesn't show it.</summary>
+        public RECT? IconRectFor(IntPtr h)
+        {
+            foreach (var host in _pinned.Children.OfType<Border>())
+                if (_pinnedState.TryGetValue(host, out var st) && st.Windows.Contains(h) && host.IsVisible) return RectOf(host);
+            foreach (var item in _items.Children.OfType<FrameworkElement>())
+                if (item.Tag is List<IntPtr> g && g.Contains(h) && item.IsVisible) return RectOf(item);
+            return null;
+        }
+
         public void Refresh(List<IntPtr> windows, IntPtr fg)
         {
             if (_dragging) { _refreshWaiting = true; return; } // redraw once the drag is done
-            var mine = windows.Where(h => !_s.OnlyThisMonitor || Win32.MonitorFromWindow(h, Win32.MONITOR_DEFAULTTONEAREST) == _monitor.Handle).ToList();
+            var mine = windows.Where(ShowsWindow).ToList();
             // Remember what was there before, so only real changes animate.
             var before = new HashSet<IntPtr>(_lastWindows);
             var prevFg = _lastForeground;

@@ -39,6 +39,7 @@ namespace MonitorDeck.Core
         public ThemeScheduler ThemeSchedule { get; } = new ThemeScheduler();
         public UI.WindowRulesManager Rules { get; } = new UI.WindowRulesManager();
         public UI.ActiveBorder Border { get; } = new UI.ActiveBorder();
+        public UI.MinimizeEffects MinimizeFx { get; private set; }
         public UI.TabGroups Tabs { get; } = new UI.TabGroups();
         public KeyboardHub Keyboard { get; }
         public UI.ClipboardManager Clipboard { get; }
@@ -105,6 +106,8 @@ namespace MonitorDeck.Core
                 Fader.OnForeground(Win32.GetForegroundWindow());
                 Taskbars.RequestRefresh();
             });
+            MinimizeFx = new UI.MinimizeEffects(this);
+            Events.MinimizeStart += h => Safe(() => MinimizeFx.OnMinimizeStart(h));
             Events.MinimizeChanged += h => Safe(() => { TitleBar.OnForeground(Win32.GetForegroundWindow()); Taskbars.RequestRefresh(); });
             Events.Shown += h => Safe(() => { Taskbars.OnWindowShown(h); Memory.OnShown(h); Rules.OnShown(h); Focus.Block(h); Triggers.OnShown(h); Taskbars.RequestRefresh(); });
             Events.Hidden += h => Safe(() => Taskbars.RequestRefresh());
@@ -193,7 +196,7 @@ namespace MonitorDeck.Core
             ("triggers", new { Settings.TriggersEnabled, Settings.Triggers }, () => Triggers.Prime()),
             ("power", Settings.Pro.Power, () => PowerAuto.Configure(Settings.Pro.Power)),
             ("themeSchedule", Settings.Pro.ThemeSchedule, () => ThemeSchedule.Configure(Settings.Pro.ThemeSchedule)),
-            ("windowLook", Settings.Pro.Windows, () => { Rules.Configure(Settings.Pro.Windows); Border.Configure(Settings.Pro.Windows); UpdateLocationTracking(); }),
+            ("windowLook", Settings.Pro.Windows, () => { Rules.Configure(Settings.Pro.Windows); Border.Configure(Settings.Pro.Windows); MinimizeFx.Configure(Settings.Pro.Windows); UpdateLocationTracking(); }),
             ("keyboard", new { Settings.Pro.Expander, Settings.Pro.Remap }, () => Keyboard.Configure(Settings.Pro.Expander, Settings.Pro.Remap)),
             ("clipboard", new { Settings.Pro.Clipboard.Enabled, Settings.Pro.Clipboard.Remember, Settings.Pro.Clipboard.MaxItems }, () => Clipboard.Configure(Settings.Pro.Clipboard)),
             ("nightLight", Settings.Pro.NightLight, () => NightLight.Configure(Settings.Pro.NightLight)),
@@ -230,7 +233,7 @@ namespace MonitorDeck.Core
         {
             "WorldClocks", "JumpLists", "ClockFlyout", "Themes", "PromotedTrayIcons", "MiddleClick", "ShowPreviews", "StartAction", "StartCommand",
         };
-        static readonly HashSet<string> TaskbarRefreshOnly = new HashSet<string> { "GroupByApp", "OnlyThisMonitor", "OnlyCurrentDesktop" };
+        static readonly HashSet<string> TaskbarRefreshOnly = new HashSet<string> { "GroupByApp", "OnlyThisMonitor", "WindowsOn", "OnlyCurrentDesktop" };
         static readonly HashSet<string> TaskbarLookOnly = new HashSet<string> { "Style", "Opacity", "TintColor" };
 
         /// <summary>
@@ -308,6 +311,7 @@ namespace MonitorDeck.Core
             Safe(() => ThemeSchedule.Configure(p.ThemeSchedule));
             Safe(() => Rules.Configure(p.Windows));
             Safe(() => Border.Configure(p.Windows));
+            Safe(() => MinimizeFx?.Configure(p.Windows));
             Safe(() => Keyboard.Configure(p.Expander, p.Remap));
             Safe(() => Clipboard.Configure(p.Clipboard));
             Safe(() => NightLight.Configure(p.NightLight));
@@ -470,6 +474,7 @@ namespace MonitorDeck.Core
             Safe(() => Clipboard.Dispose());
             Safe(() => Tabs.Dispose());
             Safe(() => Border.Dispose());
+            Safe(() => MinimizeFx?.Dispose()); // puts Windows' own minimize animation back
             Safe(() => Focus.Stop());
             Safe(() => _dock?.Close());
             Safe(() => WallpaperExtras.Dispose());

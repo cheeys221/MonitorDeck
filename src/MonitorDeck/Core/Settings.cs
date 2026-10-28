@@ -12,7 +12,7 @@ namespace MonitorDeck.Core
 {
     public sealed class AppSettings
     {
-        public int Version { get; set; } = 3;
+        public int Version { get; set; } = 4;
         public bool StartWithWindows { get; set; }
         /// <summary>"Normal", "Above normal" or "High" (see <see cref="StartupManager.ApplyPriority"/>).</summary>
         public string Priority { get; set; } = "Normal";
@@ -250,7 +250,11 @@ namespace MonitorDeck.Core
         public string StartCommand { get; set; } = "";
 
         // Behavior
+        /// <summary>Old setting, replaced by <see cref="WindowsOn"/>.</summary>
         public bool OnlyThisMonitor { get; set; } = true;
+        public static readonly string[] WindowsOnChoices = { "All taskbars", "Main taskbar and the one where it's open", "Only the taskbar where it's open" };
+        /// <summary>Which taskbars show a window's button (like Windows' "Show taskbar apps on").</summary>
+        public string WindowsOn { get; set; } = "All taskbars";
         public bool GroupByApp { get; set; }
         public bool AutoHide { get; set; }
         public bool HideForFullscreen { get; set; } = true;
@@ -472,6 +476,13 @@ namespace MonitorDeck.Core
                 Add("audio.mic-toggle", cas, 0x4D);       // Ctrl+Alt+Shift+M
                 Add("win.pip", cas, 0x50);                // Ctrl+Alt+Shift+P
                 s.Version = 3;
+            }
+
+            // Version 4: windows show on every monitor's taskbar, not just the one they're on.
+            if (s.Version < 4)
+            {
+                s.Taskbar.WindowsOn = "All taskbars";
+                s.Version = 4;
             }
 
             // Migrate older settings files.

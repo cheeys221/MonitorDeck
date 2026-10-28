@@ -62,6 +62,10 @@ namespace MonitorDeck.Core
         public ObservableCollection<WindowRule> Rules { get; set; } = new ObservableCollection<WindowRule>();
         /// <summary>Picture-in-picture window opacity (30–100).</summary>
         public int PipOpacity { get; set; } = 100;
+        /// <summary>Animation when a window is minimized (see <see cref="UI.MinimizeEffects"/>).</summary>
+        public string MinimizeEffect { get; set; } = "Off";
+        /// <summary>Animation speed in percent (50 = half as fast, 200 = twice as fast).</summary>
+        public int MinimizeSpeed { get; set; } = 100;
     }
 
     // ======================= Look =======================

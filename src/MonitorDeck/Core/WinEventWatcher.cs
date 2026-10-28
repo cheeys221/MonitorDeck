@@ -18,6 +18,8 @@ namespace MonitorDeck.Core
         public event Action<IntPtr> MoveSizeStart;
         public event Action<IntPtr> MoveSizeEnd;
         public event Action<IntPtr> MinimizeChanged;
+        /// <summary>A window has just started minimizing (before MinimizeChanged).</summary>
+        public event Action<IntPtr> MinimizeStart;
         public event Action<IntPtr> Shown;
         public event Action<IntPtr> Hidden;
         public event Action<IntPtr> Destroyed;
@@ -65,7 +67,7 @@ namespace MonitorDeck.Core
                     case Win32.EVENT_SYSTEM_FOREGROUND: Foreground?.Invoke(hwnd); return;
                     case Win32.EVENT_SYSTEM_MOVESIZESTART: MoveSizeStart?.Invoke(hwnd); return;
                     case Win32.EVENT_SYSTEM_MOVESIZEEND: MoveSizeEnd?.Invoke(hwnd); return;
-                    case Win32.EVENT_SYSTEM_MINIMIZESTART:
+                    case Win32.EVENT_SYSTEM_MINIMIZESTART: MinimizeStart?.Invoke(hwnd); MinimizeChanged?.Invoke(hwnd); return;
                     case Win32.EVENT_SYSTEM_MINIMIZEEND: MinimizeChanged?.Invoke(hwnd); return;
                 }
 

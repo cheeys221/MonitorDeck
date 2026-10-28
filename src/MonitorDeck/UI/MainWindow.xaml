@@ -609,7 +609,10 @@
                                 <TextBlock Text="Behavior" Style="{StaticResource H2}"/>
                                 <CheckBox Content="Hide the taskbar while an app is full screen on that monitor" IsChecked="{Binding Taskbar.HideForFullscreen}"/>
                                 <CheckBox Content="Auto-hide (slides away until you move the mouse to the edge)" IsChecked="{Binding Taskbar.AutoHide}"/>
-                                <CheckBox Content="Only show windows that are on the same monitor" IsChecked="{Binding Taskbar.OnlyThisMonitor}"/>
+                                <StackPanel Orientation="Horizontal" Margin="0,4,0,4">
+                                    <TextBlock Text="Show open apps on" VerticalAlignment="Center" Width="150"/>
+                                    <ComboBox x:Name="WindowsOnPicker" Width="300" SelectedItem="{Binding Taskbar.WindowsOn}" ItemsSource="{Binding WindowsOnChoices, RelativeSource={RelativeSource AncestorType=Window}}"/>
+                                </StackPanel>
                                 <CheckBox Content="Group windows from the same app into one button" IsChecked="{Binding Taskbar.GroupByApp}"/>
                                 <CheckBox Content="Show live previews when hovering a button" IsChecked="{Binding Taskbar.ShowPreviews}"/>
                                 <CheckBox Content="Show desktop button at the end of the taskbar" IsChecked="{Binding Taskbar.ShowDesktopButton}"/>
@@ -1309,6 +1312,22 @@
                                     <StackPanel Orientation="Horizontal"><Border Style="{StaticResource ColorSwatch}" Background="{Binding Pro.Windows.BorderColor}"/><TextBox Width="100" Text="{Binding Pro.Windows.BorderColor}"/></StackPanel>
                                     <TextBlock Text="Thickness" VerticalAlignment="Center" Margin="24,0,10,0"/>
                                     <Slider Width="160" Minimum="1" Maximum="12" IsSnapToTickEnabled="True" TickFrequency="1" Value="{Binding Pro.Windows.BorderThickness}" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Text="Minimize animation" Style="{StaticResource H2}"/>
+                                <TextBlock Style="{StaticResource Sub}" Text="How windows fly into the taskbar when you minimize them. Genie is the macOS one: the window bends into a funnel and pours into its taskbar button. Scale shrinks it straight into the button. While one of these is on, Windows' own minimize and maximize animation is turned off (it comes back when you pick Off or close MonitorDeck)."/>
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="Animation" VerticalAlignment="Center" Width="100"/>
+                                    <ComboBox x:Name="MinimizeStylePicker" Width="180" SelectedItem="{Binding Pro.Windows.MinimizeEffect}" ItemsSource="{Binding MinimizeStyles, RelativeSource={RelativeSource AncestorType=Window}}"/>
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                    <TextBlock Text="Speed" VerticalAlignment="Center" Width="100"/>
+                                    <Slider x:Name="MinSpeed" Width="220" Minimum="50" Maximum="200" IsSnapToTickEnabled="True" TickFrequency="10" Value="{Binding Pro.Windows.MinimizeSpeed}" VerticalAlignment="Center"/>
+                                    <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" Text="{Binding Value, ElementName=MinSpeed, StringFormat={}{0:0}%}"/>
                                 </StackPanel>
                             </StackPanel>
                         </Border>
