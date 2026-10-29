@@ -184,6 +184,9 @@ namespace MonitorDeck.UI
         void InitExtras()
         {
             var s = _engine.Settings;
+            s.Taskbar.PinnedApps.CollectionChanged -= PinnedApps_Changed;
+            s.Taskbar.PinnedApps.CollectionChanged += PinnedApps_Changed;
+            RefreshIconGroups();
             ZoneMonitor.ItemsSource = _monitors;
             ZoneMonitorLayout.ItemsSource = new[] { "(same as above)" }.Concat(ZoneSettings.Layouts).ToList();
             if (_monitors.Count > 0) ZoneMonitor.SelectedIndex = 0;
@@ -1136,6 +1139,142 @@ namespace MonitorDeck.UI
         void PinRemove_Click(object sender, RoutedEventArgs e)
         {
             if (PinnedList.SelectedItem is string path) _engine.Settings.Taskbar.PinnedApps.Remove(path);
+        }
+
+        // ---------- Icon groups (pinned icons that pop out of one taskbar icon) ----------
+
+        public string[] IconGroupModes => IconGrouping.Modes;
+        bool _fillingGroup;
+
+        IconGroup SelectedIconGroup => IconGroupList?.SelectedItem as IconGroup;
+
+        void PinnedApps_Changed(object sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e) => RefreshIconGroups();
+
+        void IconGroups_Changed(object sender, RoutedEventArgs e) => RefreshIconGroups();
+
+        /// <summary>Shows the part of the Icon groups card that fits the chosen mode, and fills it in.</summary>
+        void RefreshIconGroups()
+        {
+            if (AutoGroupsPanel == null) return;
+            var t = _engine.Settings.Taskbar;
+            bool custom = t.IconGroupMode == IconGrouping.Custom;
+            AutoGroupsPanel.Visibility = custom ? Visibility.Collapsed : Visibility.Visible;
+            CustomGroupsPanel.Visibility = custom ? Visibility.Visible : Visibility.Collapsed;
+            AutoGroupsPanel.IsEnabled = CustomGroupsPanel.IsEnabled = t.IconGroupsOn;
+
+            var auto = IconGrouping.AutoGroups(t.PinnedApps).Where(g => g.Apps.Count >= 2).ToList();
+            AutoGroupsText.Text = auto.Count == 0
+                ? "None of your pinned apps make a group yet (each kind needs two apps)."
+                : string.Join("\n", auto.Select(g => $"{g.Name}: {string.Join(", ", g.Apps.Select(PinLabel))}"));
+
+            if (IconGroupList.SelectedItem == null && t.IconGroups.Count > 0) IconGroupList.SelectedIndex = 0;
+            ShowIconGroup();
+        }
+
+        static string PinLabel(string path) => System.IO.Path.GetFileNameWithoutExtension(path);
+
+        /// <summary>Fills the right side with the selected group's name and a tick list of every pinned app.</summary>
+        void ShowIconGroup()
+        {
+            var g = SelectedIconGroup;
+            IconGroupEditor.IsEnabled = g != null;
+            _fillingGroup = true;
+            IconGroupName.Text = g?.Name ?? "";
+            _fillingGroup = false;
+            IconGroupApps.Children.Clear();
+            var t = _engine.Settings.Taskbar;
+            if (t.PinnedApps.Count == 0)
+            {
+                IconGroupApps.Children.Add(new TextBlock { Text = "Pin some apps first (in Pinned apps above).", Opacity = 0.7 });
+                return;
+            }
+            foreach (var path in t.PinnedApps)
+            {
+                var p = path;
+                var other = t.IconGroups.FirstOrDefault(x => x != g && x.Apps.Any(a => string.Equals(a, p, StringComparison.OrdinalIgnoreCase)));
+                var row = new StackPanel { Orientation = Orientation.Horizontal };
+                var icon = Shell.Icon(p, 32) ?? TaskbarWindow.FileIcon(p);
+                if (icon != null) row.Children.Add(new Image { Source = icon, Width = 18, Height = 18, Margin = new Thickness(0, 0, 8, 0) });
+                row.Children.Add(new TextBlock { Text = PinLabel(p), VerticalAlignment = VerticalAlignment.Center });
+                if (other != null) row.Children.Add(new TextBlock { Text = $"  (in {other.Name})", Opacity = 0.6, VerticalAlignment = VerticalAlignment.Center });
+                var box = new CheckBox
+                {
+                    Content = row, Margin = new Thickness(0, 3, 0, 3),
+                    IsChecked = g != null && g.Apps.Any(a => string.Equals(a, p, StringComparison.OrdinalIgnoreCase)),
+                };
+                box.Click += (s, e) =>
+                {
+                    if (g == null) return;
+                    if (box.IsChecked == true)
+                    {
+                        // An app lives in one group only: take it out of any other group first.
+                        foreach (var x in t.IconGroups)
+                            foreach (var a in x.Apps.Where(a => string.Equals(a, p, StringComparison.OrdinalIgnoreCase)).ToList()) x.Apps.Remove(a);
+                        g.Apps.Add(p);
+                    }
+                    else foreach (var a in g.Apps.Where(a => string.Equals(a, p, StringComparison.OrdinalIgnoreCase)).ToList()) g.Apps.Remove(a);
+                    ShowIconGroup();
+                };
+                IconGroupApps.Children.Add(box);
+            }
+        }
+
+        void IconGroupList_Changed(object sender, SelectionChangedEventArgs e) => ShowIconGroup();
+
+        void IconGroupName_Changed(object sender, TextChangedEventArgs e)
+        {
+            if (_fillingGroup || SelectedIconGroup is not IconGroup g) return;
+            g.Name = IconGroupName.Text;
+        }
+
+        void IconGroupNew_Click(object sender, RoutedEventArgs e)
+        {
+            var groups = _engine.Settings.Taskbar.IconGroups;
+            int n = groups.Count + 1;
+            while (groups.Any(x => x.Name == $"Group {n}")) n++;
+            var g = new IconGroup { Name = $"Group {n}" };
+            groups.Add(g);
+            IconGroupList.SelectedItem = g;
+            IconGroupName.Focus();
+            IconGroupName.SelectAll();
+        }
+
+        void IconGroupDelete_Click(object sender, RoutedEventArgs e)
+        {
+            if (SelectedIconGroup is not IconGroup g) return;
+            var groups = _engine.Settings.Taskbar.IconGroups;
+            int i = groups.IndexOf(g);
+            groups.Remove(g);
+            if (groups.Count > 0) IconGroupList.SelectedIndex = Math.Min(i, groups.Count - 1);
+            ShowIconGroup();
+        }
+
+        void IconGroupUp_Click(object sender, RoutedEventArgs e) => MoveIconGroup(-1);
+        void IconGroupDown_Click(object sender, RoutedEventArgs e) => MoveIconGroup(1);
+
+        void MoveIconGroup(int by)
+        {
+            if (SelectedIconGroup is not IconGroup g) return;
+            var groups = _engine.Settings.Taskbar.IconGroups;
+            int i = groups.IndexOf(g), j = i + by;
+            if (j < 0 || j >= groups.Count) return;
+            groups.Move(i, j);
+            IconGroupList.SelectedItem = g;
+        }
+
+        /// <summary>Copies the automatic groups into your own groups, so they can be renamed and changed.</summary>
+        void IconGroupsCopyAuto_Click(object sender, RoutedEventArgs e)
+        {
+            var t = _engine.Settings.Taskbar;
+            var auto = IconGrouping.AutoGroups(t.PinnedApps).Where(g => g.Apps.Count >= 2).ToList();
+            if (auto.Count == 0) { SetStatus("There are no automatic groups to copy yet."); return; }
+            t.IconGroups.Clear();
+            foreach (var g in auto) t.IconGroups.Add(new IconGroup { Name = g.Name, Apps = new System.Collections.ObjectModel.ObservableCollection<string>(g.Apps) });
+            t.IconGroupMode = IconGrouping.Custom;
+            IconGroupModePicker.SelectedItem = IconGrouping.Custom;
+            IconGroupList.SelectedIndex = 0;
+            RefreshIconGroups();
+            SetStatus($"Copied {auto.Count} group{(auto.Count == 1 ? "" : "s")}. Rename them or tick and untick apps to change them.");
         }
 
         // ---------- Desktop widgets ----------

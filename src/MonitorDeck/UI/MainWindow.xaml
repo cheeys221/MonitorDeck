@@ -655,6 +655,49 @@
 
                         <Border Style="{StaticResource Card}">
                             <StackPanel>
+                                <TextBlock Text="Icon groups" Style="{StaticResource H2}"/>
+                                <TextBlock Style="{StaticResource Sub}" Text="Put your pinned icons into groups. Each group shows as one icon on the taskbar; click it and a bar pops out with the group's apps, then click the one you want to open. Drag a group icon to move the whole group."/>
+                                <CheckBox x:Name="IconGroupsOnBox" Content="Group my pinned icons" IsChecked="{Binding Taskbar.IconGroupsOn}" Checked="IconGroups_Changed" Unchecked="IconGroups_Changed"/>
+                                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                    <TextBlock Text="Groups" Style="{StaticResource Label}" VerticalAlignment="Center" Width="70"/>
+                                    <ComboBox x:Name="IconGroupModePicker" Width="300" ItemsSource="{Binding IconGroupModes, RelativeSource={RelativeSource AncestorType=Window}}" SelectedItem="{Binding Taskbar.IconGroupMode}" SelectionChanged="IconGroups_Changed"/>
+                                </StackPanel>
+                                <StackPanel x:Name="AutoGroupsPanel" Margin="0,10,0,0">
+                                    <TextBlock Style="{StaticResource Sub}" Text="Your pinned apps are sorted into Games, Browsers, Chat, Music &amp; video, Creative, Code, Office and Tools. A kind needs at least two apps to become a group; anything else stays on its own."/>
+                                    <TextBlock x:Name="AutoGroupsText" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                                    <Button Content="Turn these into my own groups to edit" HorizontalAlignment="Left" Margin="0,10,0,0" Click="IconGroupsCopyAuto_Click"/>
+                                </StackPanel>
+                                <Grid x:Name="CustomGroupsPanel" Margin="0,10,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="230"/>
+                                        <ColumnDefinition Width="18"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="Your groups" Style="{StaticResource Label}" Margin="0,0,0,4"/>
+                                        <ListBox x:Name="IconGroupList" ItemsSource="{Binding Taskbar.IconGroups}" DisplayMemberPath="Name" MinHeight="120" MaxHeight="240" SelectionChanged="IconGroupList_Changed"/>
+                                        <WrapPanel Margin="0,8,0,0">
+                                            <Button Content="New group" Click="IconGroupNew_Click" Margin="0,0,6,6"/>
+                                            <Button Content="Delete" Click="IconGroupDelete_Click" Margin="0,0,6,6"/>
+                                            <Button Content="▲" ToolTip="Move up" Click="IconGroupUp_Click" Margin="0,0,6,6" MinWidth="34"/>
+                                            <Button Content="▼" ToolTip="Move down" Click="IconGroupDown_Click" Margin="0,0,6,6" MinWidth="34"/>
+                                        </WrapPanel>
+                                    </StackPanel>
+                                    <StackPanel x:Name="IconGroupEditor" Grid.Column="2">
+                                        <TextBlock Text="Group name" Style="{StaticResource Label}" Margin="0,0,0,4"/>
+                                        <TextBox x:Name="IconGroupName" Width="280" HorizontalAlignment="Left" TextChanged="IconGroupName_Changed"/>
+                                        <TextBlock Text="Apps in this group" Style="{StaticResource Label}" Margin="0,12,0,2"/>
+                                        <TextBlock Style="{StaticResource Sub}" Text="Tick the pinned apps to put in this group. An app can only be in one group."/>
+                                        <ScrollViewer MaxHeight="240" VerticalScrollBarVisibility="Auto">
+                                            <StackPanel x:Name="IconGroupApps"/>
+                                        </ScrollViewer>
+                                    </StackPanel>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
                                 <TextBlock Text="Extra buttons" Style="{StaticResource H2}"/>
                                 <CheckBox Content="Media controls (what's playing, with play / pause / skip)" IsChecked="{Binding Taskbar.ShowMedia}"/>
                                 <CheckBox Content="Virtual desktop buttons (switch desktops, add a new one)" IsChecked="{Binding Taskbar.ShowDesktops}"/>

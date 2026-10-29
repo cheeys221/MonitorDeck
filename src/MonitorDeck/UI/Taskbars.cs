@@ -1779,8 +1779,100 @@ namespace MonitorDeck.UI
             if (_dragging) { _refreshWaiting = true; return; } // redraw once the drag is done
             _pinned.Children.Clear();
             _pinnedState.Clear();
-            foreach (var path in _s.PinnedApps.ToList()) _pinned.Children.Add(MakePinned(path));
+            // Grouped apps share one icon, which sits where the group's first app was pinned.
+            var groups = IconGrouping.For(_s);
+            var groupOf = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            for (int g = 0; g < groups.Count; g++) foreach (var app in groups[g].Apps) groupOf.TryAdd(app, g);
+            var placed = new HashSet<int>();
+            foreach (var path in _s.PinnedApps.ToList())
+            {
+                try
+                {
+                    if (!groupOf.TryGetValue(path, out int g)) _pinned.Children.Add(MakePinned(path));
+                    else if (placed.Add(g)) _pinned.Children.Add(MakeGroup(groups[g].Name, groups[g].Apps));
+                }
+                catch (Exception ex) { Log.Error(ex, "Pinned icon " + path); } // one bad icon shouldn't take the whole bar down
+            }
             if (_lastWindows.Count > 0) Refresh(_lastWindows, _lastForeground); // put open windows back on their icons
+        }
+
+        /// <summary>What a group icon on the bar holds (its Tag), so dragging it keeps its apps together.</summary>
+        sealed class PinGroupTag
+        {
+            public string Name;
+            public List<string> Apps;
+        }
+
+        /// <summary>One icon for a group of pinned apps: a little grid of their icons. Clicking it pops out a bar with all of them.</summary>
+        FrameworkElement MakeGroup(string name, List<string> apps)
+        {
+            double mini = Math.Round(9 * K);
+            var grid = new Grid { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            for (int i = 0; i < 2; i++) { grid.RowDefinitions.Add(new RowDefinition()); grid.ColumnDefinitions.Add(new ColumnDefinition()); }
+            for (int i = 0; i < Math.Min(4, apps.Count); i++)
+            {
+                var src = Shell.Icon(apps[i], 32) ?? FileIcon(apps[i]);
+                var img = new Image { Source = src, Width = mini, Height = mini, Margin = new Thickness(0.75) };
+                RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
+                Grid.SetRow(img, i / 2); Grid.SetColumn(img, i % 2);
+                grid.Children.Add(img);
+            }
+            var tile = new Border
+            {
+                Child = grid, CornerRadius = new CornerRadius(Math.Round(5 * K)), Padding = new Thickness(1.5),
+                Background = new SolidColorBrush(Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF)), BorderThickness = new Thickness(1),
+                Width = Math.Round(23 * K), Height = Math.Round(23 * K), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            };
+            var brush = new SolidColorBrush(Colors.Transparent);
+            var host = new Border
+            {
+                Width = Vertical ? double.NaN : Math.Round(42 * K),
+                Height = Vertical ? Math.Round(40 * K) : double.NaN,
+                Margin = Gap(),
+                CornerRadius = new CornerRadius(6),
+                ToolTip = $"{name} ({apps.Count} app{(apps.Count == 1 ? "" : "s")})",
+                Tag = new PinGroupTag { Name = name, Apps = apps },
+                Child = tile,
+                Background = brush,
+            };
+            var st = new ScaleTransform(1, 1);
+            host.RenderTransformOrigin = new Point(0.5, 0.5);
+            host.RenderTransform = st;
+            host.MouseEnter += (s, e) => FadeColor(brush, ColorOf(HoverBrush), 120);
+            host.MouseLeave += (s, e) => { FadeColor(brush, Colors.Transparent, 220); AnimateScale(st, 1, 180, EaseOut); };
+            host.PreviewMouseLeftButtonDown += (s, e) => AnimateScale(st, 0.9, 90, EaseOut);
+            host.PreviewMouseLeftButtonUp += (s, e) => AnimateScale(st, 1, 260, Spring);
+            host.MouseLeftButtonUp += (s, e) =>
+            {
+                _manager.ClosePreview();
+                ToggleFlyout(host, () => new IconGroupFlyout(name, apps, a => Shell.Icon(a, 48) ?? FileIcon(a), a => AppName(a, null), OpenPinned, Vertical));
+                e.Handled = true;
+            };
+            host.MouseRightButtonUp += (s, e) =>
+            {
+                _manager.ClosePreview();
+                var menu = Menus.New(Menus.Header(null, name, "Icon group"));
+                foreach (var app in apps)
+                {
+                    var a = app;
+                    menu.Items.Add(Menus.Item(AppName(a, null), null, () => OpenPinned(a)));
+                }
+                menu.Items.Add(new Separator());
+                menu.Items.Add(Menus.Item("Icon group settings", Menus.Settings, () => _manager.Engine.ShowSettings("PageTaskbars")));
+                OpenMenu(menu, host);
+                e.Handled = true;
+            };
+            EnableReorder(host, _pinned);
+            return host;
+        }
+
+        /// <summary>Opens a pinned app from a group: switches to its window if it's already open, otherwise starts it.</summary>
+        void OpenPinned(string path)
+        {
+            var wins = _lastWindows.Where(h => PinMatches(path, _manager.PathOf(h), h)).ToList();
+            if (wins.Count > 0) ClickGroup(wins);
+            else Launch(path);
         }
 
         FrameworkElement MakePinned(string path)
@@ -2015,7 +2107,8 @@ namespace MonitorDeck.UI
             {
                 t.Stop();
                 if (moved && panel == _pinned)
-                    _manager.ReorderPins(_pinned.Children.OfType<FrameworkElement>().Select(b => b.Tag as string).Where(x => x != null).ToList());
+                    _manager.ReorderPins(_pinned.Children.OfType<FrameworkElement>()
+                        .SelectMany(b => b.Tag is PinGroupTag g ? g.Apps : b.Tag is string p ? new List<string> { p } : new List<string>()).ToList());
                 else if (moved && panel == _items)
                     _manager.ReorderWindows(_items.Children.OfType<FrameworkElement>().SelectMany(b => b.Tag as List<IntPtr> ?? new List<IntPtr>()).ToList());
                 else if (waiting)

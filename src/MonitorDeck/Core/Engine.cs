@@ -236,6 +236,7 @@ namespace MonitorDeck.Core
         };
         static readonly HashSet<string> TaskbarRefreshOnly = new HashSet<string> { "GroupByApp", "OnlyThisMonitor", "WindowsOn", "OnlyCurrentDesktop" };
         static readonly HashSet<string> TaskbarLookOnly = new HashSet<string> { "Style", "Opacity", "TintColor" };
+        static readonly HashSet<string> PinRebuild = new HashSet<string> { "PinnedApps", "IconGroupsOn", "IconGroupMode", "IconGroups" };
 
         /// <summary>
         /// Applies whatever changed since the last apply, one feature at a time. Returns true if anything changed.
@@ -265,12 +266,12 @@ namespace MonitorDeck.Core
             if (changed.Count == 0 || changed.All(TaskbarReadOnUse.Contains)) return;
             // Bars with their own per-monitor look hold a copy of the settings, so those need a rebuild.
             bool perMonitor = Settings.Taskbar.PerMonitor && Settings.Taskbar.MonitorLooks.Count > 0;
-            if (!perMonitor && changed.All(c => TaskbarReadOnUse.Contains(c) || TaskbarRefreshOnly.Contains(c) || TaskbarLookOnly.Contains(c) || c == "PinnedApps"))
+            if (!perMonitor && changed.All(c => TaskbarReadOnUse.Contains(c) || TaskbarRefreshOnly.Contains(c) || TaskbarLookOnly.Contains(c) || PinRebuild.Contains(c)))
             {
                 Safe(() =>
                 {
                     if (changed.Any(TaskbarLookOnly.Contains)) Taskbars.UpdateLook();
-                    if (changed.Contains("PinnedApps")) Taskbars.RebuildPinned();
+                    if (changed.Any(PinRebuild.Contains)) Taskbars.RebuildPinned();
                     Taskbars.RequestRefresh();
                 });
                 return;

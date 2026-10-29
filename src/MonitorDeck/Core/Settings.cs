@@ -280,6 +280,11 @@ namespace MonitorDeck.Core
         public bool ShowDesktopButton { get; set; } = true;
         public string MiddleClick { get; set; } = "Move to next monitor";
         public ObservableCollection<string> PinnedApps { get; set; } = new ObservableCollection<string>();
+        /// <summary>Show pinned icons in groups: one icon per group that pops out a bar of its apps.</summary>
+        public bool IconGroupsOn { get; set; }
+        /// <summary>IconGrouping.Auto (sorted by kind of app) or IconGrouping.Custom (the groups below).</summary>
+        public string IconGroupMode { get; set; } = IconGrouping.Auto;
+        public ObservableCollection<IconGroup> IconGroups { get; set; } = new ObservableCollection<IconGroup>();
 
         // Extra taskbar buttons and flyouts
         public bool ShowMedia { get; set; } = true;
@@ -440,6 +445,9 @@ namespace MonitorDeck.Core
             foreach (var w in s.Widgets.Items) w.Items ??= new System.Collections.ObjectModel.ObservableCollection<string>();
             s.Taskbar ??= new TaskbarSettings();
             s.Taskbar.PinnedApps ??= new ObservableCollection<string>();
+            s.Taskbar.IconGroups ??= new ObservableCollection<IconGroup>();
+            foreach (var g in s.Taskbar.IconGroups) g.Apps ??= new ObservableCollection<string>();
+            if (!IconGrouping.Modes.Contains(s.Taskbar.IconGroupMode)) s.Taskbar.IconGroupMode = IconGrouping.Auto;
             s.Taskbar.PromotedTrayIcons ??= new List<string>();
             s.Taskbar.WorldClocks ??= new ObservableCollection<string>();
             s.Taskbar.MonitorLooks ??= new ObservableCollection<TaskbarLook>();
