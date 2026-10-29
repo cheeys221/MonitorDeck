@@ -2254,19 +2254,51 @@ namespace MonitorDeck.UI
             return item;
         }
 
+        /// <summary>
+        /// One click toggles: a window you can see minimizes, a minimized one opens again. (A window that's hidden
+        /// behind others comes to the front instead, so there's still a way to bring a covered window forward.)
+        /// "You can see it" doesn't depend on which window has the keyboard: clicking the taskbar or using another
+        /// monitor doesn't stop the next click from minimizing it.
+        /// </summary>
         void ClickGroup(List<IntPtr> group)
         {
             var fg = Win32.GetForegroundWindow();
+            var open = group.Where(w => !Win32.IsIconic(w)).ToList();
             if (group.Count == 1)
             {
                 var h = group[0];
-                if (h == fg && !Win32.IsIconic(h)) Win32.ShowWindow(h, Win32.SW_MINIMIZE);
-                else ActivateAnimated(h);
+                if (Win32.IsIconic(h)) ActivateAnimated(h);
+                else if (h == fg || IsInFront(h)) Win32.ShowWindow(h, Win32.SW_MINIMIZE);
+                else WindowUtil.Activate(h);
                 return;
             }
-            // Several windows of one app: cycle through them.
-            int i = group.IndexOf(fg);
-            ActivateAnimated(group[(i + 1) % group.Count]);
+            // Several windows of one app: all minimized → open them again; one showing → minimize them all;
+            // all open but covered → bring them forward.
+            if (open.Count == 0) { foreach (var w in group.AsEnumerable().Reverse()) ActivateAnimated(w); return; }
+            if (open.Any(w => w == fg || IsInFront(w))) { foreach (var w in open) Win32.ShowWindow(w, Win32.SW_MINIMIZE); return; }
+            foreach (var w in open.AsEnumerable().Reverse()) WindowUtil.Activate(w);
+        }
+
+        /// <summary>
+        /// Is this window the front-most app window where it is on screen (nothing else covering it)? Always-on-top
+        /// windows (overlays, picture-in-picture) and MonitorDeck's own windows don't count as covering it.
+        /// </summary>
+        static bool IsInFront(IntPtr target)
+        {
+            if (!Win32.GetWindowRect(target, out var t)) return false;
+            bool inFront = false;
+            Win32.EnumWindows((h, l) =>
+            {
+                if (h == target) { inFront = true; return false; }
+                if (!Win32.IsWindowVisible(h) || Win32.IsIconic(h) || WindowUtil.IsOwn(h) || WindowUtil.IsCloaked(h) || WindowUtil.IsShell(h)) return true;
+                if ((Win32.GetExStyle(h) & Win32.WS_EX_TOPMOST) != 0 || !WindowUtil.IsAppWindow(h)) return true;
+                Win32.GetWindowRect(h, out var r);
+                // Overlapping by a real amount (not just touching edges or invisible borders) means it's covered.
+                int w = Math.Min(r.Right, t.Right) - Math.Max(r.Left, t.Left), hgt = Math.Min(r.Bottom, t.Bottom) - Math.Max(r.Top, t.Top);
+                if (w > 40 && hgt > 40) { inFront = false; return false; }
+                return true;
+            }, IntPtr.Zero);
+            return inFront;
         }
 
         int _clicks; // click count of the last press on a button (2 = double-click)
