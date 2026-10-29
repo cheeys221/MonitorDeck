@@ -1546,6 +1546,29 @@
 
                         <Border Style="{StaticResource Card}">
                             <StackPanel>
+                                <TextBlock Text="Desktop weather" Style="{StaticResource H2}"/>
+                                <TextBlock Style="{StaticResource Sub}" Text="Just for looks: rain, snow or autumn leaves falling across your screens. They really land on things — rain splashes on the tops of windows, the taskbar and desktop icons; snow builds up there, slides off the ends, rides along when you drag a window and falls off when you shake it or close it; leaves settle and get blown off again by gusts. Clicks go straight through, and it hides while a game or video is full screen."/>
+                                <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                                    <TextBlock Text="Weather" VerticalAlignment="Center" Width="80"/>
+                                    <ComboBox Width="200" SelectedItem="{Binding Pro.Weather.Mode}" ItemsSource="{Binding WeatherModes, RelativeSource={RelativeSource AncestorType=Window}}"/>
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                    <TextBlock Text="How much" VerticalAlignment="Center" Width="80"/>
+                                    <Slider x:Name="WeatherAmountSlider" Width="220" Minimum="5" Maximum="100" IsSnapToTickEnabled="True" TickFrequency="5" Value="{Binding Pro.Weather.Amount}" VerticalAlignment="Center"/>
+                                    <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" Text="{Binding Value, ElementName=WeatherAmountSlider, StringFormat={}{0:0}%}"/>
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                    <TextBlock Text="Wind" VerticalAlignment="Center" Width="80"/>
+                                    <Slider x:Name="WeatherWindSlider" Width="220" Minimum="0" Maximum="100" IsSnapToTickEnabled="True" TickFrequency="5" Value="{Binding Pro.Weather.Wind}" VerticalAlignment="Center"/>
+                                    <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" Text="{Binding Value, ElementName=WeatherWindSlider, StringFormat={}{0:0}%}"/>
+                                </StackPanel>
+                                <CheckBox Content="Let snow build up and leaves settle on things" IsChecked="{Binding Pro.Weather.Pile}" Margin="0,10,0,0"/>
+                                <CheckBox Content="Fall in front of windows too (otherwise only on the desktop, behind your windows)" IsChecked="{Binding Pro.Weather.InFront}"/>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
                                 <TextBlock Text="Power plans" Style="{StaticResource H2}"/>
                                 <CheckBox Content="Change the power plan when the laptop goes on or off battery" IsChecked="{Binding Pro.Power.AutoSwitch}"/>
                                 <WrapPanel Margin="0,8,0,0">

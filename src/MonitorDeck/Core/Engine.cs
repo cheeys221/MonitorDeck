@@ -45,6 +45,7 @@ namespace MonitorDeck.Core
         public UI.ClipboardManager Clipboard { get; }
         public NightLight NightLight { get; } = new NightLight();
         public UI.CursorEffects Cursor { get; } = new UI.CursorEffects();
+        public UI.Weather Weather { get; } = new UI.Weather();
         public FocusMode Focus { get; }
         public SettingsSync Sync { get; }
         UI.DockBar _dock;
@@ -202,6 +203,7 @@ namespace MonitorDeck.Core
             ("clipboard", new { Settings.Pro.Clipboard.Enabled, Settings.Pro.Clipboard.Remember, Settings.Pro.Clipboard.MaxItems }, () => Clipboard.Configure(Settings.Pro.Clipboard)),
             ("nightLight", Settings.Pro.NightLight, () => NightLight.Configure(Settings.Pro.NightLight)),
             ("cursor", Settings.Pro.Cursor, () => Cursor.Configure(Settings.Pro.Cursor)),
+            ("weather", Settings.Pro.Weather, () => Weather.Configure(Settings.Pro.Weather)),
             ("dock", Settings.Pro.Dock, ConfigureDock),
             ("scripts", Settings.Pro.Scripts, () => Scripts.Settings = Settings.Pro.Scripts),
         };
@@ -318,6 +320,7 @@ namespace MonitorDeck.Core
             Safe(() => Clipboard.Configure(p.Clipboard));
             Safe(() => NightLight.Configure(p.NightLight));
             Safe(() => Cursor.Configure(p.Cursor));
+            Safe(() => Weather.Configure(p.Weather));
             Safe(ConfigureDock);
             if (Events != null) UpdateLocationTracking();
         }
@@ -473,6 +476,7 @@ namespace MonitorDeck.Core
             Safe(() => AltTab.Dispose());
             Safe(() => NightLight.Dispose()); // put normal screen colors back
             Safe(() => Cursor.Dispose());
+            Safe(() => Weather.Dispose());
             Safe(() => Keyboard.Dispose());
             Safe(() => Clipboard.Dispose());
             Safe(() => Tabs.Dispose());

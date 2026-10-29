@@ -37,6 +37,22 @@ namespace MonitorDeck
                 Shutdown();
                 return;
             }
+            int wlArg = Array.IndexOf(e.Args, "--weather-live");
+            if (wlArg >= 0 && wlArg + 2 < e.Args.Length)
+            {
+                ShutdownMode = ShutdownMode.OnExplicitShutdown;
+                UI.WeatherTest.Live(e.Args[wlArg + 1], int.Parse(e.Args[wlArg + 2]), e.Args.Contains("front"), () => Dispatcher.BeginInvoke(new Action(Shutdown)));
+                return;
+            }
+            // Test builds: run the desktop weather on a made-up desktop and save moments of it (--weather-test <folder> <mode> [front]).
+            int wxArg = Array.IndexOf(e.Args, "--weather-test");
+            if (wxArg >= 0 && wxArg + 2 < e.Args.Length)
+            {
+                try { UI.WeatherTest.Run(e.Args[wxArg + 1], e.Args[wxArg + 2], e.Args.Contains("front")); }
+                catch (Exception ex) { System.IO.File.WriteAllText(System.IO.Path.Combine(e.Args[wxArg + 1], "weather-test-error.txt"), ex.ToString()); }
+                Shutdown();
+                return;
+            }
 #endif
 
             _singleInstance = new Mutex(true, "MonitorDeck.SingleInstance", out _ownsMutex);

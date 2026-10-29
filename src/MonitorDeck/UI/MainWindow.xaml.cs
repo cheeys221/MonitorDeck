@@ -76,6 +76,7 @@ namespace MonitorDeck.UI
         public string[] PriorityChoices => StartupManager.Priorities;
         public string[] MinimizeStyles => MinimizeEffects.Styles;
         public string[] CloseStyles => MinimizeEffects.CloseStyles;
+        public string[] WeatherModes => WeatherSettings.Modes;
 
         void TryCloseEffect_Click(object sender, RoutedEventArgs e) => App.CurrentEngine?.MinimizeFx?.PreviewClose(this);
 

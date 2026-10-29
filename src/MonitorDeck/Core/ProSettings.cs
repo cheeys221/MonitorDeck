@@ -117,6 +117,21 @@ namespace MonitorDeck.Core
         public Dictionary<string, int> MonitorWarmth { get; set; } = new Dictionary<string, int>();
     }
 
+    /// <summary>Rain, snow or falling leaves drawn over the desktop, landing on windows, the taskbar and icons.</summary>
+    public sealed class WeatherSettings
+    {
+        public static readonly string[] Modes = { "Off", "Rain", "Snow", "Leaves", "Rain and leaves", "Snow and leaves" };
+        public string Mode { get; set; } = "Off";
+        /// <summary>How heavy it is, 5–100.</summary>
+        public int Amount { get; set; } = 50;
+        /// <summary>How windy, 0–100.</summary>
+        public int Wind { get; set; } = 30;
+        /// <summary>Snow builds up and leaves settle on things.</summary>
+        public bool Pile { get; set; } = true;
+        /// <summary>Fall in front of windows instead of only on the desktop behind them.</summary>
+        public bool InFront { get; set; }
+    }
+
     public sealed class CursorSettings
     {
         public bool Highlight { get; set; }
@@ -234,6 +249,7 @@ namespace MonitorDeck.Core
         public ThemeScheduleSettings ThemeSchedule { get; set; } = new ThemeScheduleSettings();
         public NightLightSettings NightLight { get; set; } = new NightLightSettings();
         public CursorSettings Cursor { get; set; } = new CursorSettings();
+        public WeatherSettings Weather { get; set; } = new WeatherSettings();
         public ClipboardSettings Clipboard { get; set; } = new ClipboardSettings();
         public ExpanderSettings Expander { get; set; } = new ExpanderSettings();
         public RemapSettings Remap { get; set; } = new RemapSettings();
@@ -255,6 +271,10 @@ namespace MonitorDeck.Core
             NightLight ??= new NightLightSettings();
             NightLight.MonitorWarmth ??= new Dictionary<string, int>();
             Cursor ??= new CursorSettings();
+            Weather ??= new WeatherSettings();
+            if (Array.IndexOf(WeatherSettings.Modes, Weather.Mode) < 0) Weather.Mode = "Off";
+            Weather.Amount = Math.Clamp(Weather.Amount, 5, 100);
+            Weather.Wind = Math.Clamp(Weather.Wind, 0, 100);
             Clipboard ??= new ClipboardSettings();
             Clipboard.Pinned ??= new List<string>();
             Expander ??= new ExpanderSettings();
