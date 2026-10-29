@@ -127,6 +127,13 @@ namespace MonitorDeck.Core
         public int Activity { get; set; } = 50;
         /// <summary>Lets the cat smack windows and nudge them a little.</summary>
         public bool SwatWindows { get; set; } = true;
+        /// <summary>Meows, chirps and purrs.</summary>
+        public bool Sounds { get; set; } = true;
+        public int Volume { get; set; } = 40;
+        /// <summary>Lets the cat notice you through the camera (checked on this PC only; nothing is saved or sent).</summary>
+        public bool UseCamera { get; set; }
+        /// <summary>Now and then it stalks the pointer, pounces, bunny-kicks it and carries it off (moving it yourself always wins).</summary>
+        public bool PlayWithPointer { get; set; } = true;
     }
 
     /// <summary>Rain, snow or falling leaves drawn over the desktop, landing on windows, the taskbar and icons.</summary>
@@ -288,6 +295,7 @@ namespace MonitorDeck.Core
             Pet ??= new PetSettings();
             Pet.Size = Math.Clamp(Pet.Size, 50, 250);
             Pet.Activity = Math.Clamp(Pet.Activity, 0, 100);
+            Pet.Volume = Math.Clamp(Pet.Volume, 0, 100);
             if (Array.IndexOf(WeatherSettings.Modes, Weather.Mode) < 0) Weather.Mode = "Off";
             Weather.Amount = Math.Clamp(Weather.Amount, 5, 100);
             Weather.Wind = Math.Clamp(Weather.Wind, 0, 100);

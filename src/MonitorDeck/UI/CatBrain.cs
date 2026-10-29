@@ -14,7 +14,7 @@ namespace MonitorDeck.UI
     /// </summary>
     public sealed class CatBrain
     {
-        public enum Act { Sit, Walk, Groom, Stretch, Sleep, Crouch, Jump, Fall, Land, Climb, Swat, Held, Purr }
+        public enum Act { Sit, Walk, Groom, Stretch, Sleep, Crouch, Jump, Fall, Land, Climb, Swat, Held, Purr, Kick, Carry }
 
         public Act State = Act.Fall;
         public double X, Y, Vx, Vy;
@@ -43,6 +43,21 @@ namespace MonitorDeck.UI
         public Action<string, int, int> Nudge;
         /// <summary>A note of each decision (for the off-screen test).</summary>
         public Action<string> Note;
+        /// <summary>Asked to make a sound: "meow", "mrrp", "purr" (start), "purr-stop".</summary>
+        public Action<string> Sound;
+
+        // The pointer as prey: allowed or not, how long it's been still, and where the cat is pulling it (null = not holding it).
+        public bool MayPlay = true;
+        public double CursorStill;
+        public System.Windows.Point? Hold;
+        bool _pounce;
+        double _lastPlay = -40;
+
+        // Someone in front of the screen (from the camera), if the camera is on.
+        public bool Watching;            // the camera is on
+        public bool PersonHere;
+        public double PersonX, PersonSize;
+        double _seenAt = -999, _goneAt = -999;
 
         const double G = 2400;
 
@@ -50,12 +65,53 @@ namespace MonitorDeck.UI
 
         double Rnd(double a, double b) => a + _r.NextDouble() * (b - a);
         double Half => 28 * Scale;
-        bool OnSomething => State is Act.Sit or Act.Walk or Act.Groom or Act.Stretch or Act.Sleep or Act.Crouch or Act.Land or Act.Swat or Act.Purr;
+        bool OnSomething => State is Act.Sit or Act.Walk or Act.Groom or Act.Stretch or Act.Sleep or Act.Crouch or Act.Land or Act.Swat or Act.Purr or Act.Kick or Act.Carry;
 
         void Go(Act a, double len = 0)
         {
+            if (State == Act.Purr && a != Act.Purr) Sound?.Invoke("purr-stop");
+            if (State is Act.Kick or Act.Carry && a is not (Act.Kick or Act.Carry)) LetGo(quietly: true);
             State = a; T = 0; _len = len;
             Note?.Invoke(a.ToString());
+        }
+
+        // ---------------- the pointer as prey ----------------
+
+        /// <summary>Lets go of the pointer (the person moved it themselves, or the game is over).</summary>
+        public void LetGo(bool quietly = false)
+        {
+            bool had = Hold != null;
+            Hold = null;
+            _pounce = false;
+            if (!quietly && had && State is Act.Kick or Act.Carry) Go(Act.Sit, Rnd(1.5, 3));
+        }
+
+        // ---------------- someone in front of the screen ----------------
+
+        /// <summary>What the camera saw just now.</summary>
+        public void See(bool here, double x, double size)
+        {
+            if (here)
+            {
+                PersonX = PersonHere ? PersonX * 0.6 + x * 0.4 : x;
+                PersonSize = size;
+                _seenAt = Clock;
+                if (!PersonHere)
+                {
+                    PersonHere = true;
+                    if (Clock - _goneAt > 45 && Clock > 3) Greet();
+                }
+            }
+            else if (PersonHere && Clock - _seenAt > 5) { PersonHere = false; _goneAt = Clock; Note?.Invoke("you went away"); }
+        }
+
+        /// <summary>You're back: a hello meow (and a stretch first if it was asleep), then it sits and looks at you.</summary>
+        void Greet()
+        {
+            Note?.Invoke("greets you");
+            Sound?.Invoke("meow");
+            if (State == Act.Sleep) { Awake = 0; Go(Act.Stretch, 1.6); }
+            else if (State is Act.Sit or Act.Groom or Act.Walk or Act.Land) Go(Act.Sit, Rnd(3, 5));
         }
 
         // ---------------- the world changes ----------------
@@ -104,10 +160,12 @@ namespace MonitorDeck.UI
 
         public void Grab(double cx, double cy)
         {
+            LetGo(quietly: true);
             _grabDx = X - cx; _grabDy = Y - cy;
             Key = null;
             _drag.Clear();
             Go(Act.Held);
+            if (_r.NextDouble() < 0.4) Sound?.Invoke("meow");
         }
 
         public void HoldAt(double cx, double cy)
@@ -139,8 +197,15 @@ namespace MonitorDeck.UI
         /// <summary>Clicked without being moved: it purrs (after landing, if it was picked up).</summary>
         public void Pet()
         {
-            if (OnSomething) Go(Act.Purr, Rnd(2.5, 4));
+            if (OnSomething) StartPurr();
             else _purrNext = true;
+        }
+
+        void StartPurr()
+        {
+            Go(Act.Purr, Rnd(2.5, 4));
+            Sound?.Invoke("purr");
+            if (_r.NextDouble() < 0.35) Sound?.Invoke("mrrp");
         }
 
         // ---------------- each frame ----------------
@@ -196,8 +261,50 @@ namespace MonitorDeck.UI
                     break;
                 }
                 case Act.Crouch:
-                    if (T >= _len) { Go(Act.Jump); Key = null; }
+                    if (T >= _len)
+                    {
+                        if (_pounce)
+                        {
+                            // Leap so its front paws meet the pointer where it is now.
+                            if (double.IsNaN(LookX)) { _pounce = false; Go(Act.Sit, 1); break; }
+                            Face = LookX >= X ? 1 : -1;
+                            Arc(LookX - 34 * Scale * Face, LookY + 30 * Scale);
+                        }
+                        Go(Act.Jump); Key = null;
+                    }
                     break;
+                case Act.Kick:
+                {
+                    // On its side hugging the pointer, bunny-kicking it with the back feet.
+                    double jig = Math.Sin(T * 34) * 5 * Scale;
+                    Hold = new System.Windows.Point(X + 18 * Scale * Face + jig * 0.4, Y - 24 * Scale + jig);
+                    if (T >= _len)
+                    {
+                        // Then carry it off in its mouth, the other way.
+                        Face = -Face;
+                        var seg = Seg();
+                        double away = Rnd(170, 280) * Scale * Face;
+                        _targetX = seg == null ? X : Math.Clamp(X + away, seg.X0 + Half, seg.X1 - Half);
+                        Go(Act.Carry, 2.2);
+                    }
+                    break;
+                }
+                case Act.Carry:
+                {
+                    var seg = Seg();
+                    if (seg == null) { Fall(); break; }
+                    double step = 110 * Scale * dt;
+                    if (Math.Abs(_targetX - X) > step) { Face = _targetX > X ? 1 : -1; X += Face * step; _dx = X - seg.Anchor; }
+                    Hold = new System.Windows.Point(X + 45 * Scale * Face, Y - 41 * Scale);
+                    if (Math.Abs(_targetX - X) <= step || T >= _len)
+                    {
+                        // Drops it and acts like nothing happened.
+                        Note?.Invoke("let go of your pointer");
+                        LetGo(quietly: true);
+                        Go(Act.Groom, Rnd(2.5, 4));
+                    }
+                    break;
+                }
                 case Act.Swat:
                     if (!_swatted && T >= 0.45)
                     {
@@ -226,6 +333,18 @@ namespace MonitorDeck.UI
             X += Vx * dt;
             Y += Vy * dt;
             if (Math.Abs(Vx) > 20) Face = Vx > 0 ? 1 : -1;
+            // Pouncing: grab the pointer if the front paws reach it (then keep it in the paws for the rest of the flight).
+            if (_pounce)
+            {
+                var paws = new System.Windows.Point(X + 34 * Scale * Face, Y - 30 * Scale);
+                if (Hold == null && !double.IsNaN(LookX) && Math.Abs(paws.X - LookX) < 46 * Scale && Math.Abs(paws.Y - LookY) < 46 * Scale)
+                {
+                    Note?.Invoke("caught your pointer");
+                    Sound?.Invoke("mrrp");
+                    Hold = paws;
+                }
+                else if (Hold != null) Hold = paws;
+            }
             // Bump off the sides of the screens.
             if (Screens.Count > 0)
             {
@@ -239,7 +358,9 @@ namespace MonitorDeck.UI
                     if (X < s.X0 || X > s.X1 || oy >= s.Y || Y < s.Y) continue; // must come down onto it from above (not start on it)
                     StandOn(s, X);
                     Note?.Invoke("landed on " + s.Key);
-                    if (_purrNext) { _purrNext = false; Go(Act.Purr, Rnd(2.5, 4)); }
+                    if (_pounce && Hold != null) { _pounce = false; Go(Act.Kick, Rnd(1.3, 2.0)); }
+                    else if (_pounce) { _pounce = false; Go(Act.Sit, Rnd(1.5, 2.5)); Note?.Invoke("missed your pointer"); }
+                    else if (_purrNext) { _purrNext = false; StartPurr(); }
                     else Go(Act.Land, 0.3);
                     return;
                 }
@@ -257,7 +378,7 @@ namespace MonitorDeck.UI
             _after = Act.Walk;
             if (next == Act.Jump) { Launch(_jumpX, _jumpY); return; }
             var w = Windows.FirstOrDefault(v => v.Key == _sideKey);
-            if (next == Act.Climb && w.Key != null) { Face = _sideLeft ? 1 : -1; X = _sideLeft ? w.R.Left - 2 : w.R.Right + 2; Y = Math.Min(Y, w.R.Bottom - 2); Key = null; Go(Act.Climb); return; } // reaches up to grab its bottom edge
+            if (next == Act.Climb && w.Key != null) { Face = _sideLeft ? 1 : -1; X = _sideLeft ? w.R.Left - 2 : w.R.Right + 2; Y = Math.Min(Y, w.R.Bottom - 2) - 36 * Scale; Key = null; Go(Act.Climb); return; } // reaches its front paws up the side (its back paws stay down)
             if (next == Act.Swat && w.Key != null) { Face = _sideLeft ? 1 : -1; _swatted = false; Go(Act.Swat, 1.0); return; }
             Decide();
         }
@@ -274,8 +395,25 @@ namespace MonitorDeck.UI
                 (14, () => Go(Act.Sit, Rnd(2, 6) / lively)),
                 (9, () => Go(Act.Groom, Rnd(2.5, 4.5))),
                 (4, () => Go(Act.Stretch, 1.6)),
-                ((8 + (Awake > 90 ? 25 : 0)) / lively, () => Go(Act.Sleep, Rnd(15, 45) / lively)),
+                // Naps more when it's been up a while, and when nobody's been at the screen for a couple of minutes.
+                ((8 + (Awake > 90 ? 25 : 0) + (Watching && !PersonHere && Clock - _goneAt > 120 ? 30 : 0)) / lively, () => Go(Act.Sleep, Rnd(15, 45) / lively)),
+                // A little meow or chirp now and then (more when someone's there to hear it).
+                (Watching && PersonHere ? 4 : 2, () => { Sound?.Invoke(_r.NextDouble() < 0.5 ? "mrrp" : "meow"); Go(Act.Sit, Rnd(2, 4)); }),
             };
+            // Hunting the pointer: if it's been sitting still nearby, stalk it, wiggle, and pounce.
+            if (MayPlay && Clock - _lastPlay > 75 && !double.IsNaN(LookX) && CursorStill > 0.8)
+            {
+                double pdx = LookX - X, pdy = LookY - Y;
+                if (Math.Abs(pdx) < 320 * Scale && Math.Abs(pdx) > 30 * Scale && pdy < 5 && pdy > -240 * Scale)
+                    options.Add((14 * lively, () =>
+                    {
+                        _lastPlay = Clock;
+                        _pounce = true;
+                        Face = pdx >= 0 ? 1 : -1;
+                        Note?.Invoke("stalking your pointer");
+                        Go(Act.Crouch, Rnd(0.6, 1.1));
+                    }));
+            }
             // A stroll somewhere else along this edge.
             if (seg.X1 - seg.X0 > Half * 4)
                 options.Add((26 * lively, () =>
@@ -379,12 +517,18 @@ namespace MonitorDeck.UI
         /// <summary>Crouches, then leaps on a curve that lands at (x, y).</summary>
         void Launch(double x, double y)
         {
+            Arc(x, y);
+            Go(Act.Crouch, 0.35);
+        }
+
+        /// <summary>Sets the take-off speed for a leap that comes down at (x, y).</summary>
+        void Arc(double x, double y)
+        {
             double dx = x - X, dy = y - Y;
             double t = 0.42 + Math.Abs(dx) / 1500 + Math.Max(0, -dy) / 900;
             Vx = dx / t;
             Vy = (dy - 0.5 * G * t * t) / t;
             Face = dx >= 0 ? 1 : -1;
-            Go(Act.Crouch, 0.35);
         }
     }
 }

@@ -37,6 +37,8 @@ namespace MonitorDeck
                 Shutdown();
                 return;
             }
+            int sndArg = Array.IndexOf(e.Args, "--cat-sounds");
+            if (sndArg >= 0 && sndArg + 1 < e.Args.Length) { UI.CatSounds.WriteSynth(e.Args[sndArg + 1]); Shutdown(); return; }
             int catArg = Array.IndexOf(e.Args, "--cat-test");
             if (catArg >= 0 && catArg + 1 < e.Args.Length)
             {

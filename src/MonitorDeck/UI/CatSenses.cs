@@ -1,0 +1,294 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows.Media;
+using MonitorDeck.Core;
+using Windows.Graphics.Imaging;
+using Windows.Media.Capture;
+using Windows.Media.Capture.Frames;
+using Windows.Media.FaceAnalysis;
+
+namespace MonitorDeck.UI
+{
+    /// <summary>
+    /// The cat's voice. Uses real recordings if any are in the "CatSounds" folder (meow*.wav, mrrp*.wav, purr*.wav),
+    /// otherwise sounds it makes itself: a voice with a rising-then-falling pitch shaped by moving "mouth" resonances
+    /// (the m-e-o-w), a short rolled chirp, and a purr made of soft pulses with a breathing rhythm.
+    /// Must be used on the pet's thread (it has a dispatcher, which the players need).
+    /// </summary>
+    public sealed class CatSounds : IDisposable
+    {
+        public static string Folder => Path.Combine(AppPaths.DataDir, "CatSounds");
+        readonly Random _r = new Random();
+        readonly List<MediaPlayer> _playing = new List<MediaPlayer>();
+        MediaPlayer _purr;
+        public double Volume = 0.4;
+        public bool On = true;
+
+        public void Play(string what)
+        {
+            if (!On && what != "purr-stop") return;
+            try
+            {
+                switch (what)
+                {
+                    case "purr": StartPurr(); return;
+                    case "purr-stop": StopPurr(); return;
+                }
+                var file = Pick(what);
+                if (file == null) return;
+                var p = new MediaPlayer { Volume = Volume };
+                p.MediaEnded += (s, e) => { p.Close(); _playing.Remove(p); };
+                p.MediaFailed += (s, e) => { p.Close(); _playing.Remove(p); };
+                p.Open(new Uri(file));
+                p.Play();
+                _playing.Add(p);
+            }
+            catch (Exception ex) { Log.Error(ex, "Cat sound"); }
+        }
+
+        void StartPurr()
+        {
+            if (_purr != null) return;
+            var file = Pick("purr");
+            if (file == null) return;
+            _purr = new MediaPlayer { Volume = Volume * 0.8 };
+            _purr.MediaEnded += (s, e) => { if (_purr != null) { _purr.Position = TimeSpan.Zero; _purr.Play(); } };
+            _purr.Open(new Uri(file));
+            _purr.Play();
+        }
+
+        void StopPurr()
+        {
+            _purr?.Stop();
+            _purr?.Close();
+            _purr = null;
+        }
+
+        /// <summary>A real recording if there is one (picked at random), else the made-up sound.</summary>
+        string Pick(string what)
+        {
+            Directory.CreateDirectory(Folder);
+            var real = Directory.GetFiles(Folder, what + "*.wav").Where(f => !Path.GetFileName(f).StartsWith("synth-")).ToArray();
+            if (real.Length == 0 && what == "mrrp") real = Directory.GetFiles(Folder, "meow*.wav").Where(f => !Path.GetFileName(f).StartsWith("synth-")).ToArray();
+            if (real.Length > 0) return real[_r.Next(real.Length)];
+            int variant = what == "purr" ? 0 : _r.Next(3);
+            var path = Path.Combine(Folder, $"synth-{what}-{variant}.wav");
+            if (!File.Exists(path)) File.WriteAllBytes(path, Wav(what switch { "mrrp" => Mrrp(variant), "purr" => Purr(), _ => Meow(variant) }));
+            return path;
+        }
+
+        public void Dispose()
+        {
+            StopPurr();
+            foreach (var p in _playing) p.Close();
+            _playing.Clear();
+        }
+
+        // ---------------- making the sounds ----------------
+
+        const int Rate = 22050;
+
+        /// <summary>A two-pole resonator (one "mouth" resonance), retuned as the sound goes on.</summary>
+        sealed class Resonator
+        {
+            double _b0, _b2, _a1, _a2, _x1, _x2, _y1, _y2;
+            public void Tune(double f, double q)
+            {
+                double w = 2 * Math.PI * f / Rate, alpha = Math.Sin(w) / (2 * q), a0 = 1 + alpha;
+                _b0 = alpha / a0; _b2 = -alpha / a0; _a1 = -2 * Math.Cos(w) / a0; _a2 = (1 - alpha) / a0;
+            }
+            public double Run(double x)
+            {
+                double y = _b0 * x + _b2 * _x2 - _a1 * _y1 - _a2 * _y2;
+                _x2 = _x1; _x1 = x; _y2 = _y1; _y1 = y;
+                return y;
+            }
+        }
+
+        static double Smooth(double t) { t = Math.Clamp(t, 0, 1); return t * t * (3 - 2 * t); }
+
+        /// <summary>Meow: pitch rises then falls (variant 0 classic, 1 short high "mew", 2 long pleading one), mouth opening then closing.</summary>
+        static float[] Meow(int variant)
+        {
+            double dur = variant switch { 1 => 0.38, 2 => 0.95, _ => 0.62 };
+            double f0a = variant == 1 ? 620 : 470, f0p = variant == 1 ? 900 : variant == 2 ? 780 : 720, f0b = variant == 2 ? 430 : 520;
+            int n = (int)(dur * Rate);
+            var output = new float[n];
+            var r1 = new Resonator(); var r2 = new Resonator(); var r3 = new Resonator();
+            var rnd = new Random(11 + variant);
+            double phase = 0;
+            for (int i = 0; i < n; i++)
+            {
+                double t = (double)i / Rate, u = t / dur;
+                double f0 = u < 0.35 ? f0a + (f0p - f0a) * Smooth(u / 0.35) : f0p + (f0b - f0p) * Smooth((u - 0.35) / 0.65);
+                f0 *= 1 + 0.013 * Math.Sin(2 * Math.PI * 5.5 * t);
+                phase += 2 * Math.PI * f0 / Rate;
+                double src = 0;
+                for (int k = 1; k <= 14; k++) src += Math.Sin(k * phase) / Math.Pow(k, 1.15);
+                src += (rnd.NextDouble() - 0.5) * 0.35; // breath
+                if (i % 32 == 0)
+                {
+                    double open = Math.Sin(Math.PI * Math.Min(1, u * 1.1)); // m … ee … ow
+                    r1.Tune(420 + 560 * open, 5);
+                    r2.Tune(1900 - 750 * u, 7);
+                    r3.Tune(2900, 9);
+                }
+                double y = r1.Run(src) + 0.7 * r2.Run(src) + 0.3 * r3.Run(src);
+                double env = Math.Min(1, t / 0.05) * (u > 0.75 ? Math.Cos((u - 0.75) / 0.25 * Math.PI / 2) : 1);
+                output[i] = (float)(y * env);
+            }
+            return Normalize(output, 0.8);
+        }
+
+        /// <summary>A short rolled chirp ("mrrp?") with a rising pitch.</summary>
+        static float[] Mrrp(int variant)
+        {
+            double dur = 0.32 + variant * 0.05;
+            int n = (int)(dur * Rate);
+            var output = new float[n];
+            var r1 = new Resonator(); var r2 = new Resonator();
+            r1.Tune(620, 5); r2.Tune(1500, 6);
+            double phase = 0;
+            for (int i = 0; i < n; i++)
+            {
+                double t = (double)i / Rate, u = t / dur;
+                double f0 = 380 + 260 * Smooth(u) + variant * 40;
+                phase += 2 * Math.PI * f0 / Rate;
+                double src = 0;
+                for (int k = 1; k <= 10; k++) src += Math.Sin(k * phase) / k;
+                double roll = 1 - 0.65 * (0.5 + 0.5 * Math.Sin(2 * Math.PI * 28 * t)); // the rolled "rr"
+                double env = Math.Min(1, t / 0.03) * Math.Min(1, (dur - t) / 0.08);
+                output[i] = (float)((r1.Run(src) + 0.6 * r2.Run(src)) * roll * env);
+            }
+            return Normalize(output, 0.7);
+        }
+
+        /// <summary>A purr: soft pulses about 26 times a second, louder breathing in and out, made to loop seamlessly.</summary>
+        static float[] Purr()
+        {
+            const double breath = 1.9, dur = breath * 2;
+            int n = (int)(dur * Rate), period = Rate / 26;
+            var output = new float[n];
+            var rnd = new Random(5);
+            double lp = 0;
+            for (int i = 0; i < n; i++)
+            {
+                double t = (double)i / Rate;
+                int inPulse = i % period;
+                double pulse = Math.Exp(-inPulse / (Rate * 0.006)) * (rnd.NextDouble() * 2 - 1);
+                lp += (pulse - lp) * 0.08; // muffled
+                double br = 0.5 + 0.5 * Math.Abs(Math.Sin(Math.PI * t / breath));
+                output[i] = (float)(lp * br);
+            }
+            return Normalize(output, 0.6);
+        }
+
+        static float[] Normalize(float[] s, double peak)
+        {
+            double m = s.Max(v => Math.Abs(v));
+            if (m > 0) for (int i = 0; i < s.Length; i++) s[i] = (float)(s[i] / m * peak);
+            return s;
+        }
+
+        static byte[] Wav(float[] samples)
+        {
+            using var ms = new MemoryStream();
+            using var w = new BinaryWriter(ms);
+            int bytes = samples.Length * 2;
+            w.Write("RIFF".ToCharArray()); w.Write(36 + bytes); w.Write("WAVE".ToCharArray());
+            w.Write("fmt ".ToCharArray()); w.Write(16); w.Write((short)1); w.Write((short)1); w.Write(Rate); w.Write(Rate * 2); w.Write((short)2); w.Write((short)16);
+            w.Write("data".ToCharArray()); w.Write(bytes);
+            foreach (var v in samples) w.Write((short)Math.Clamp(v * 32767, -32768, 32767));
+            w.Flush();
+            return ms.ToArray();
+        }
+
+#if DEBUG
+        /// <summary>Test builds: writes the made-up sounds to a folder.</summary>
+        public static void WriteSynth(string dir)
+        {
+            Directory.CreateDirectory(dir);
+            for (int v = 0; v < 3; v++) { File.WriteAllBytes(Path.Combine(dir, $"meow-{v}.wav"), Wav(Meow(v))); File.WriteAllBytes(Path.Combine(dir, $"mrrp-{v}.wav"), Wav(Mrrp(v))); }
+            File.WriteAllBytes(Path.Combine(dir, "purr.wav"), Wav(Purr()));
+        }
+#endif
+    }
+
+    /// <summary>
+    /// The cat's eyes on you: reads the camera a few times a second and asks Windows' built-in face detector whether
+    /// someone is in front of the screen, and where. It only finds faces; it can't tell who someone is. Pictures stay
+    /// in memory just long enough to check them — nothing is saved or sent anywhere. The camera light is on while it runs.
+    /// </summary>
+    public sealed class CatCamera : IDisposable
+    {
+        MediaCapture _cap;
+        MediaFrameReader _reader;
+        FaceDetector _faces;
+        volatile bool _busy, _stopped;
+        DateTime _last;
+
+        /// <summary>(someone there, where across: -1 their left … 1 their right, how big the face is: 0..1).</summary>
+        public event Action<bool, double, double> Seen;
+        public string Problem { get; private set; }
+
+        public async Task StartAsync()
+        {
+            try
+            {
+                var groups = await MediaFrameSourceGroup.FindAllAsync();
+                var pick = groups.Select(g => (Group: g, Info: g.SourceInfos.FirstOrDefault(i => i.SourceKind == MediaFrameSourceKind.Color && i.MediaStreamType == MediaStreamType.VideoRecord)))
+                                 .FirstOrDefault(x => x.Info != null);
+                if (pick.Group == null) { Problem = "No camera found."; return; }
+                _cap = new MediaCapture();
+                await _cap.InitializeAsync(new MediaCaptureInitializationSettings
+                {
+                    SourceGroup = pick.Group,
+                    SharingMode = MediaCaptureSharingMode.SharedReadOnly, // don't take the camera away from video calls
+                    StreamingCaptureMode = StreamingCaptureMode.Video,
+                    MemoryPreference = MediaCaptureMemoryPreference.Cpu,
+                });
+                _faces = await FaceDetector.CreateAsync();
+                _reader = await _cap.CreateFrameReaderAsync(_cap.FrameSources[pick.Info.Id]);
+                _reader.AcquisitionMode = MediaFrameReaderAcquisitionMode.Realtime;
+                _reader.FrameArrived += OnFrame;
+                await _reader.StartAsync();
+                if (_stopped) Dispose();
+            }
+            catch (UnauthorizedAccessException) { Problem = "Windows isn't letting apps use the camera (Settings › Privacy & security › Camera › Let desktop apps access your camera)."; Dispose(); }
+            catch (Exception ex) { Problem = "Couldn't start the camera: " + ex.Message; Log.Error(ex, "Cat camera"); Dispose(); }
+        }
+
+        async void OnFrame(MediaFrameReader r, MediaFrameArrivedEventArgs e)
+        {
+            if (_busy || _stopped || (DateTime.UtcNow - _last).TotalMilliseconds < 330) return;
+            _busy = true;
+            _last = DateTime.UtcNow;
+            try
+            {
+                using var frame = r.TryAcquireLatestFrame();
+                var bmp = frame?.VideoMediaFrame?.SoftwareBitmap;
+                if (bmp == null) return;
+                using var gray = FaceDetector.IsBitmapPixelFormatSupported(bmp.BitmapPixelFormat) ? SoftwareBitmap.Copy(bmp) : SoftwareBitmap.Convert(bmp, BitmapPixelFormat.Gray8);
+                var found = await _faces.DetectFacesAsync(gray);
+                if (found.Count == 0) { Seen?.Invoke(false, 0, 0); return; }
+                var f = found.OrderByDescending(x => x.FaceBox.Width).First().FaceBox;
+                double cx = (f.X + f.Width / 2.0) / gray.PixelWidth;
+                // The camera faces you, so your left is on the right of its picture.
+                Seen?.Invoke(true, -(cx * 2 - 1), (double)f.Width / gray.PixelWidth);
+            }
+            catch (Exception ex) { Log.Error(ex, "Cat camera frame"); }
+            finally { _busy = false; }
+        }
+
+        public void Dispose()
+        {
+            _stopped = true;
+            try { if (_reader != null) { _reader.FrameArrived -= OnFrame; _ = _reader.StopAsync(); _reader.Dispose(); } } catch { }
+            try { _cap?.Dispose(); } catch { }
+            _reader = null; _cap = null;
+        }
+    }
+}
