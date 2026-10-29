@@ -29,9 +29,12 @@ namespace MonitorDeck.UI
         double _last, _sizeSetting = 1;
         CatSounds _sounds;
         CatCamera _camera;
-        double _still;
+        double _still, _struggle;
         POINT _lastCur;
         Point? _lastSet;
+        bool _leftWasDown;
+        Vector _lastPull;
+        readonly List<double> _reversals = new List<double>();
 
         /// <summary>Starts or stops the camera watcher (only while the cat is shown and the setting is on).</summary>
         void SetCamera(bool on)
@@ -146,14 +149,37 @@ namespace MonitorDeck.UI
             try
             {
                 Win32.GetCursorPos(out var cur);
-                bool button = (Win32.GetAsyncKeyState(0x01) & 0x8000) != 0 || (Win32.GetAsyncKeyState(0x02) & 0x8000) != 0;
-                // The pointer in the cat's paws: if the person moves it themselves (or clicks), the cat lets go at once.
-                if (_lastSet is Point set && (Math.Abs(cur.X - set.X) + Math.Abs(cur.Y - set.Y) > 28 || button))
+                bool left = (Win32.GetAsyncKeyState(0x01) & 0x8000) != 0;
+                bool button = left || (Win32.GetAsyncKeyState(0x02) & 0x8000) != 0;
+                // Picking the cat up: a press on it starts the drag even if the click didn't reach its (moving) window,
+                // and letting go of the button always ends it.
+                if (left && !_leftWasDown && !_win.Dragging && _lastSet == null && _win.IsOnCat(cur)) _win.BeginDrag();
+                if (!left && _win.Dragging) _win.EndDrag();
+                _leftWasDown = left;
+                // The pointer in the cat's paws: a tug-of-war. Each frame the cat pulls it back; the person has to shake it
+                // back and forth hard for a moment to get it free (Esc always frees it).
+                if (_lastSet is Point set)
                 {
-                    _cat.LetGo();
-                    _lastSet = null;
-                    _still = 0;
+                    var off = new Vector(cur.X - set.X, cur.Y - set.Y);
+                    _struggle *= Math.Exp(-dt * 1.4);
+                    if (off.Length > 2)
+                    {
+                        _struggle += off.Length;
+                        if (off.Length > 6 && _lastPull.Length > 6 && off * _lastPull < 0) _reversals.Add(_cat.Clock); // changed direction
+                        _lastPull = off;
+                    }
+                    _reversals.RemoveAll(t => _cat.Clock - t > 1.5);
+                    bool escape = (Win32.GetAsyncKeyState(0x1B) & 0x8000) != 0;
+                    if ((_struggle > 900 && _reversals.Count >= 3) || escape || _cat.T > 8)
+                    {
+                        _cat.LetGo();
+                        _lastSet = null;
+                        _still = 0;
+                        _struggle = 0;
+                        _reversals.Clear();
+                    }
                 }
+                else { _struggle = 0; _reversals.Clear(); _lastPull = default; }
                 // How long the pointer has been still (moves the cat makes don't count); it won't hunt while a button's held.
                 bool moved = Math.Abs(cur.X - _lastCur.X) + Math.Abs(cur.Y - _lastCur.Y) > 1 && _lastSet == null;
                 _still = moved || button ? 0 : _still + dt;
@@ -175,6 +201,11 @@ namespace MonitorDeck.UI
                     _lastCur = new POINT { X = (int)_lastSet.Value.X, Y = (int)_lastSet.Value.Y };
                 }
                 else _lastSet = null;
+                // On a window (or climbing one): sit just above it, so windows in front of it cover the cat too.
+                // On a taskbar, the ground, in the air, in your hand or hunting: on top of everything.
+                var zKey = _win.Dragging || _cat.Hold != null ? null : _cat.ZKey;
+                var under = KeyHandle(zKey);
+                _win.StackAbove(under != IntPtr.Zero && !WindowUtil.IsOwn(under) ? under : IntPtr.Zero);
                 _win.Follow();
             }
             catch (Exception ex) { Log.Error(ex, "Pet frame"); }
@@ -246,33 +277,67 @@ namespace MonitorDeck.UI
                 Background = Brushes.Transparent;
                 ShowInTaskbar = false;
                 ShowActivated = false;
-                Topmost = true;
+                Topmost = false; // its place among the windows is managed by StackAbove
                 WindowStartupLocation = WindowStartupLocation.Manual;
                 Left = -32000; Top = -32000; Width = 1; Height = 1;
                 Title = "MonitorDeck pet";
                 _view = new CatView(cat);
                 Content = _view;
-                _view.MouseLeftButtonDown += (s, e) =>
+                _view.MouseLeftButtonDown += (s, e) => { BeginDrag(); _view.CaptureMouse(); e.Handled = true; };
+                _view.MouseLeftButtonUp += (s, e) => { EndDrag(); e.Handled = true; };
+                // Losing the capture (another window took it) doesn't end the drag: the button being let go does (see DesktopPet.OnFrame).
+            }
+
+            /// <summary>Picks the cat up where the pointer is (from a click on its window, or the pet's own check for a press on it).</summary>
+            public void BeginDrag()
+            {
+                if (Dragging) return;
+                Win32.GetCursorPos(out var p);
+                _downAt = new Point(p.X, p.Y);
+                _downTime = DateTime.UtcNow;
+                Dragging = true;
+                _cat.Grab(p.X, p.Y);
+            }
+
+            /// <summary>Lets the cat go (a quick click without moving it counts as petting).</summary>
+            public void EndDrag()
+            {
+                if (!Dragging) return;
+                Dragging = false;
+                if (_view.IsMouseCaptured) _view.ReleaseMouseCapture();
+                Win32.GetCursorPos(out var p);
+                bool click = Math.Abs(p.X - _downAt.X) + Math.Abs(p.Y - _downAt.Y) < 6 && (DateTime.UtcNow - _downTime).TotalSeconds < 0.4;
+                _cat.Release(click);
+            }
+
+            // ---------------- where it sits among the windows ----------------
+
+            IntPtr _zAfter = new IntPtr(-99);
+            int _zTick;
+
+            /// <summary>
+            /// Puts the cat just above window <paramref name="under"/> in the stack of windows, so windows in front of that
+            /// one cover the cat too (climbing up a window that's behind another, it goes behind the other one).
+            /// Zero puts it back on top of everything.
+            /// </summary>
+            public void StackAbove(IntPtr under)
+            {
+                if (_hwnd == IntPtr.Zero) return;
+                IntPtr after;
+                if (under == IntPtr.Zero || !Win32.IsWindow(under)) after = Win32.HWND_TOPMOST;
+                else
                 {
-                    Win32.GetCursorPos(out var p);
-                    _downAt = new Point(p.X, p.Y);
-                    _downTime = DateTime.UtcNow;
-                    Dragging = true;
-                    _view.CaptureMouse();
-                    _cat.Grab(p.X, p.Y);
-                    e.Handled = true;
-                };
-                _view.MouseLeftButtonUp += (s, e) =>
-                {
-                    if (!Dragging) return;
-                    Dragging = false;
-                    _view.ReleaseMouseCapture();
-                    Win32.GetCursorPos(out var p);
-                    bool click = Math.Abs(p.X - _downAt.X) + Math.Abs(p.Y - _downAt.Y) < 6 && (DateTime.UtcNow - _downTime).TotalSeconds < 0.4;
-                    _cat.Release(click);
-                    e.Handled = true;
-                };
-                _view.LostMouseCapture += (s, e) => { if (Dragging) { Dragging = false; _cat.Release(false); } };
+                    // The window directly above it (skipping the cat itself): the cat goes right under that one.
+                    after = Win32.GetWindow(under, 3 /* GW_HWNDPREV */);
+                    while (after == _hwnd) after = Win32.GetWindow(after, 3);
+                    if (after == IntPtr.Zero) after = IntPtr.Zero; // it's the top window: HWND_TOP
+                }
+                // Re-applied now and then too (about every 3/4 second), since clicking around reorders windows.
+                if (after == _zAfter && _zTick++ % 15 != 0) return;
+                _zAfter = after;
+                if (after != Win32.HWND_TOPMOST)
+                    Win32.SetWindowPos(_hwnd, new IntPtr(-2) /* HWND_NOTOPMOST */, 0, 0, 0, 0, Win32.SWP_NOMOVE | Win32.SWP_NOSIZE | Win32.SWP_NOACTIVATE);
+                Win32.SetWindowPos(_hwnd, after, 0, 0, 0, 0, Win32.SWP_NOMOVE | Win32.SWP_NOSIZE | Win32.SWP_NOACTIVATE);
             }
 
             public void Open()
@@ -282,6 +347,22 @@ namespace MonitorDeck.UI
                 Win32.SetExStyle(_hwnd, Win32.GetExStyle(_hwnd) | Win32.WS_EX_TOOLWINDOW | Win32.WS_EX_NOACTIVATE);
                 Show();
                 Follow();
+                StackAbove(IntPtr.Zero);
+            }
+
+            /// <summary>Is a screen point on the cat's body (a generous oval, so a walking cat is easy to catch)?</summary>
+            public bool IsOnCat(POINT p)
+            {
+                if (_hidden) return false;
+                double s = _cat.Scale, cx = _cat.X, cy = _cat.State switch
+                {
+                    CatBrain.Act.Held => _cat.Y - 34 * s,
+                    CatBrain.Act.Climb => _cat.Y + 18 * s,
+                    CatBrain.Act.Sleep => _cat.Y - 12 * s,
+                    _ => _cat.Y - 26 * s,
+                };
+                double dx = (p.X - cx) / (44 * s), dy = (p.Y - cy) / (34 * s);
+                return dx * dx + dy * dy <= 1;
             }
 
             public new void Hide(bool hide)
@@ -302,7 +383,8 @@ namespace MonitorDeck.UI
                 {
                     bool sized = w != _w || h != _h;
                     _px = x; _py = y; _w = w; _h = h;
-                    Win32.SetWindowPos(_hwnd, Win32.HWND_TOPMOST, x, y, w, h, Win32.SWP_NOACTIVATE | (sized ? 0 : Win32.SWP_NOSIZE));
+                    // Position only: its place among the windows is looked after by StackAbove.
+                    Win32.SetWindowPos(_hwnd, IntPtr.Zero, x, y, w, h, Win32.SWP_NOACTIVATE | Win32.SWP_NOZORDER | (sized ? 0 : Win32.SWP_NOSIZE));
                     var dpi = VisualTreeHelper.GetDpi(this);
                     _view.RenderTransform = new ScaleTransform(1 / dpi.DpiScaleX, 1 / dpi.DpiScaleY);
                     _view.Origin = origin;

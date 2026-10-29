@@ -147,6 +147,9 @@ namespace MonitorDeck.UI
 
         WeatherSim.Surface Seg() => Key == null ? null : Surfaces.FirstOrDefault(s => s.Key == Key && X >= s.X0 - 4 && X <= s.X1 + 4);
 
+        /// <summary>The window the cat is on or climbing ("w:" + handle), or null when it's on a taskbar, the ground, in the air or held.</summary>
+        public string ZKey => State == Act.Climb ? _sideKey : OnSomething && Key != null && Key.StartsWith("w:") ? Key : null;
+
         void StandOn(WeatherSim.Surface s, double x)
         {
             Key = s.Key;
