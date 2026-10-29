@@ -26,7 +26,12 @@ namespace MonitorDeck.UI
         public Marking Marking;
 
         public Brush Near, Far, PointsNear, PointsFar, EarBrush, NoseBrush, Iris, PatternBrush, Pattern2Brush;
-        public Pen Rim, Seam, Whisker, ClosedEye;
+        public Brush MuzzleNear, Gloss, CastShadow, Blush, NoseShine;
+        public Pen Rim, Seam, Whisker, ClosedEye, EdgeShade, Line, EarFur, FurFlick;
+        public bool Dark;
+        Color[] _nearStops, _pointStops, _muzzleStops;
+        Color _farTop, _farBottom, _pointsFarTop, _pointsFarBottom;
+        static readonly double[] StopAt = { 0, 0.35, 0.78, 1 };
 
         public PetLook(string name, Color fur, Color belly, Color pattern, Color pattern2, Marking marking, Color eye, Color ear, Color nose)
         {
@@ -42,23 +47,63 @@ namespace MonitorDeck.UI
         static Brush Frozen(Brush b) { b.Freeze(); return b; }
         static Pen Pen(Color c, double w) { var p = new System.Windows.Media.Pen(new SolidColorBrush(c), w) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round }; p.Freeze(); return p; }
 
-        static Brush Coat(Color main, Color bottom)
+        static Color[] Stops(Color main, Color bottom) =>
+            new[] { Mix(main, White, Luma(main) < 0.3 ? 0.2 : 0.16), main, Mix(main, bottom, 0.6), bottom };
+
+        static Brush Coat(Color[] stops)
         {
-            return Frozen(new LinearGradientBrush(new GradientStopCollection
-            {
-                new GradientStop(Mix(main, White, Luma(main) < 0.3 ? 0.2 : 0.16), 0), new GradientStop(main, 0.35),
-                new GradientStop(Mix(main, bottom, 0.6), 0.78), new GradientStop(bottom, 1),
-            }, 90));
+            var g = new GradientStopCollection();
+            for (int i = 0; i < stops.Length; i++) g.Add(new GradientStop(stops[i], StopAt[i]));
+            return Frozen(new LinearGradientBrush(g, 90));
+        }
+
+        static Color Along(Color[] stops, double v)
+        {
+            for (int i = 1; i < StopAt.Length; i++)
+                if (v <= StopAt[i]) return Mix(stops[i - 1], stops[i], (v - StopAt[i - 1]) / (StopAt[i] - StopAt[i - 1]));
+            return stops[^1];
+        }
+
+        /// <summary>The coat color of a part at a height within it (0 top, 1 bottom), for the fur tufts round its edge.</summary>
+        public Color CoatAt(PartRole role, bool far, double v)
+        {
+            v = Math.Clamp(v, 0, 1);
+            bool points = Marking == Marking.Points && role is PartRole.Ear or PartRole.Leg or PartRole.Tail or PartRole.Muzzle;
+            if (far) return points ? Mix(_pointsFarTop, _pointsFarBottom, v) : Mix(_farTop, _farBottom, v);
+            if (points) return Along(_pointStops, v);
+            return Along(role == PartRole.Muzzle ? _muzzleStops : _nearStops, v);
         }
 
         void Build()
         {
             double l = Luma(Fur);
             var bottom = Marking is Marking.Belly or Marking.Patches ? Belly : Mix(Fur, Black, 0.38);
-            Near = Coat(Fur, bottom);
-            Far = Frozen(new LinearGradientBrush(Mix(Fur, Black, 0.35), Mix(Fur, Black, 0.6), 90));
-            PointsNear = Coat(Pattern, Mix(Pattern, Black, 0.3));
-            PointsFar = Frozen(new LinearGradientBrush(Mix(Pattern, Black, 0.3), Mix(Pattern, Black, 0.55), 90));
+            Dark = l < 0.33;
+            _nearStops = Stops(Fur, bottom);
+            Near = Coat(_nearStops);
+            _farTop = Mix(Fur, Black, 0.35); _farBottom = Mix(Fur, Black, 0.6);
+            Far = Frozen(new LinearGradientBrush(_farTop, _farBottom, 90));
+            _pointStops = Stops(Pattern, Mix(Pattern, Black, 0.3));
+            PointsNear = Coat(_pointStops);
+            _pointsFarTop = Mix(Pattern, Black, 0.3); _pointsFarBottom = Mix(Pattern, Black, 0.55);
+            PointsFar = Frozen(new LinearGradientBrush(_pointsFarTop, _pointsFarBottom, 90));
+            // A paler muzzle and chin (toward the belly color, or just a touch lighter on plain coats).
+            bool bellied = Marking is Marking.Belly or Marking.Patches;
+            var muzzle = bellied ? Mix(Fur, Belly, 0.6) : Mix(Fur, White, Dark ? 0.07 : 0.12);
+            _muzzleStops = Stops(muzzle, bellied ? Belly : Mix(muzzle, Black, 0.2));
+            MuzzleNear = Coat(_muzzleStops);
+            // Volume: a soft light from above-front, and the edges turning away into shadow.
+            Gloss = Frozen(new RadialGradientBrush(new GradientStopCollection
+            {
+                new GradientStop(Dark ? Color.FromArgb(70, 190, 200, 235) : Color.FromArgb(52, 255, 255, 255), 0),
+                new GradientStop(Dark ? Color.FromArgb(0, 190, 200, 235) : Color.FromArgb(0, 255, 255, 255), 0.5),
+                new GradientStop(Color.FromArgb(0, 0, 0, 0), 0.72),
+                new GradientStop(Color.FromArgb(Dark ? (byte)70 : (byte)55, 0, 0, 0), 1),
+            }) { GradientOrigin = new Point(0.42, 0.18), Center = new Point(0.48, 0.38), RadiusX = 0.7, RadiusY = 0.78 });
+            EdgeShade = Pen(Color.FromArgb(Dark ? (byte)55 : (byte)26, 0, 0, 0), 3.4);
+            CastShadow = Frozen(new SolidColorBrush(Color.FromArgb(Dark ? (byte)85 : (byte)48, 0, 0, 0)));
+            Blush = Frozen(new RadialGradientBrush(Color.FromArgb(120, 255, 120, 150), Color.FromArgb(0, 255, 120, 150)));
+            NoseShine = Frozen(new SolidColorBrush(Color.FromArgb(170, 255, 255, 255)));
             EarBrush = Frozen(new LinearGradientBrush(EarInner, Mix(EarInner, Black, 0.55), 90));
             NoseBrush = Frozen(new SolidColorBrush(Nose));
             Iris = Frozen(new RadialGradientBrush(new GradientStopCollection
@@ -73,9 +118,14 @@ namespace MonitorDeck.UI
             Seam = l < 0.33 ? Pen(Color.FromArgb(38, 160, 166, 190), 0.9) : Pen(Color.FromArgb(70, dark.R, dark.G, dark.B), 0.8);
             Whisker = l < 0.45 ? Pen(Color.FromArgb(110, 225, 228, 240), 0.55) : Pen(Color.FromArgb(150, 70, 66, 70), 0.5);
             ClosedEye = Pen(l < 0.4 ? Mix(Eye, White, 0.2) : Mix(Fur, Black, 0.7), 1.1);
+            var ink = Mix(Fur, Black, 0.72);
+            Line = Dark ? Pen(Color.FromArgb(120, 150, 156, 182), 0.6) : Pen(Color.FromArgb(190, ink.R, ink.G, ink.B), 0.6);
+            EarFur = Dark ? Pen(Color.FromArgb(110, 175, 178, 195), 0.45) : Pen(Color.FromArgb(200, 255, 255, 255), 0.5);
+            FurFlick = Dark ? Pen(Color.FromArgb(55, 170, 178, 210), 0.5) : Pen(Color.FromArgb(60, ink.R, ink.G, ink.B), 0.5);
         }
 
-        public Brush NearFor(PartRole role) => Marking == Marking.Points && role is PartRole.Ear or PartRole.Leg or PartRole.Tail or PartRole.Muzzle ? PointsNear : Near;
+        public Brush NearFor(PartRole role) => Marking == Marking.Points && role is PartRole.Ear or PartRole.Leg or PartRole.Tail or PartRole.Muzzle ? PointsNear
+            : role == PartRole.Muzzle ? MuzzleNear : Near;
         public Brush FarFor(PartRole role) => Marking == Marking.Points && role is PartRole.Ear or PartRole.Leg or PartRole.Tail or PartRole.Muzzle ? PointsFar : Far;
 
         /// <summary>Stripes or patches painted onto one near part (clipped to it, so they follow its shape).</summary>
@@ -88,16 +138,36 @@ namespace MonitorDeck.UI
             dc.PushClip(g);
             if (Marking == Marking.Stripes)
             {
-                double gap = role == PartRole.Body ? 8.5 : role == PartRole.Leg ? 7.5 : 5.5;
-                var pen = new System.Windows.Media.Pen(PatternBrush, role == PartRole.Body ? 2.1 : role == PartRole.Leg ? 1.2 : 1.7) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
                 if (role == PartRole.Head)
                 {
-                    // Tabby "M" lines on the forehead.
-                    for (int i = -1; i <= 1; i++) dc.DrawLine(pen, new Point(b.Left + b.Width * (0.5 + i * 0.16), b.Top), new Point(b.Left + b.Width * (0.48 + i * 0.13), b.Top + b.Height * 0.32));
+                    // Tabby "M" on the forehead: three tapering strokes.
+                    for (int i = -1; i <= 1; i++)
+                    {
+                        var p0 = new Point(b.Left + b.Width * (0.5 + i * 0.17), b.Top - 1);
+                        var p1 = new Point(b.Left + b.Width * (0.47 + i * 0.12), b.Top + b.Height * 0.34);
+                        dc.DrawGeometry(PatternBrush, null, Taper(p0, new Point((p0.X + p1.X) / 2 + i * 0.8, (p0.Y + p1.Y) / 2), p1, 1.5, 0.2));
+                    }
+                }
+                else if (b.Height > b.Width * 1.15)
+                {
+                    // A tall part (a leg, a sitting chest, a hanging tail): bands across it, curving round.
+                    double gap = role == PartRole.Body ? 8.5 : 6.5, w = role == PartRole.Body ? 2.6 : 1.8;
+                    for (double y = b.Top + gap * 0.7; y < b.Bottom - 2; y += gap)
+                        dc.DrawGeometry(PatternBrush, null, Taper(new Point(b.Left - 1, y), new Point(b.Left + b.Width * 0.5, y + 2.2), new Point(b.Right + 1, y + 0.6), w, w * 0.45));
                 }
                 else
-                    for (double x = b.Left + gap * 0.6; x < b.Right; x += gap)
-                        dc.DrawLine(pen, new Point(x + 1.5, b.Top - 2), new Point(x - 2, b.Top + b.Height * (role == PartRole.Body ? 0.7 : 1.2)));
+                {
+                    // A long part (a walking body, a tail out behind): stripes down from the back, tapering off toward the belly.
+                    double gap = role == PartRole.Body ? 8.5 : 6, w = role == PartRole.Body ? 3.0 : 2.0;
+                    double reach = role == PartRole.Body ? 0.68 : 1.1;
+                    int n = 0;
+                    for (double x = b.Left + gap * 0.6; x < b.Right - 1; x += gap, n++)
+                    {
+                        var p0 = new Point(x + 1.5, b.Top - 2);
+                        var p1 = new Point(x - 2.5 + (n % 2) * 1.2, b.Top + b.Height * reach * (n % 3 == 1 ? 0.8 : 1));
+                        dc.DrawGeometry(PatternBrush, null, Taper(p0, new Point((p0.X + p1.X) / 2 + 1.6, (p0.Y + p1.Y) / 2), p1, w, 0.25));
+                    }
+                }
             }
             else
             {
@@ -112,6 +182,32 @@ namespace MonitorDeck.UI
                 }
             }
             dc.Pop();
+        }
+
+        /// <summary>A brush-stroke shape along a curve from a (through c) to e, its width going from w0 to w1.</summary>
+        public static Geometry Taper(Point a, Point c, Point e, double w0, double w1)
+        {
+            const int n = 8;
+            var l = new Point[n + 1]; var r = new Point[n + 1];
+            for (int i = 0; i <= n; i++)
+            {
+                double t = (double)i / n, mt = 1 - t;
+                var p = new Point(mt * mt * a.X + 2 * mt * t * c.X + t * t * e.X, mt * mt * a.Y + 2 * mt * t * c.Y + t * t * e.Y);
+                var d = new Vector(2 * mt * (c.X - a.X) + 2 * t * (e.X - c.X), 2 * mt * (c.Y - a.Y) + 2 * t * (e.Y - c.Y));
+                if (d.Length < 1e-6) d = new Vector(1, 0);
+                d.Normalize();
+                var nv = new Vector(-d.Y, d.X) * ((w0 + (w1 - w0) * t) / 2);
+                l[i] = p + nv; r[i] = p - nv;
+            }
+            var g = new StreamGeometry();
+            using (var ctx = g.Open())
+            {
+                ctx.BeginFigure(l[0], true, true);
+                ctx.PolyLineTo(l.Skip(1).ToList(), true, true);
+                ctx.PolyLineTo(r.Reverse().ToList(), true, true);
+            }
+            g.Freeze();
+            return g;
         }
 
         // ---------------- the built-in skins ----------------

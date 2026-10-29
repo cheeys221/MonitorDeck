@@ -28,7 +28,7 @@ namespace MonitorDeck.UI
             r.Ear(outer, inner);
         }
 
-        static void RodentHeadSide(Rig r, PetKind k, Point c, double tilt, bool closed, double earsBack = 0)
+        static void RodentHeadSide(Rig r, PetKind k, Point c, double tilt, bool closed, double earsBack = 0, double sniff = 0)
         {
             var m = new RotateTransform(tilt, c.X, c.Y);
             Point P(double x, double y) => m.Transform(new Point(c.X + x, c.Y + y));
@@ -38,50 +38,58 @@ namespace MonitorDeck.UI
                 r.Near(Rig.Tube(new[] { P(-6, 0.5), P(0, -1), P(6.5, 1.8) }, new[] { 9.4, 10, 6.4 }), PartRole.Head);
                 r.Near(Rig.Oval(P(5, 3.6), 5.4, 4.2, tilt), PartRole.Muzzle);
                 RodentEar(r, P(-1.5, -11.5), 6.4, 7.6, tilt + 6 - earsBack);
-                r.Nose(Rig.NoseAt(P(11.2, 2.2), 1.3, tilt));
-                for (int i = 0; i < 4; i++) r.Whisker(P(9, 3.4 + i * 0.8), P(24 + i, -1 + i * 3.6));
-                r.Eyes.Add(new Eye { At = P(3.2, -1.8), Size = 3.0, Angle = tilt, Closed = closed, Round = true });
+                r.Nose(Rig.NoseAt(P(11.2, 2.2 + sniff * 0.3), 1.3, tilt));
+                r.Mouth(P(11, 3.0), 0.8, tilt + 8, false);
+                r.Blush(P(4.5, 3.4), 3.0, 1.8);
+                for (int i = 0; i < 4; i++) r.Whisker(P(9, 3.4 + i * 0.8), P(24 + i, -1 + i * 3.6 + sniff * (1 + i * 0.4)));
+                r.Eyes.Add(new Eye { At = P(3.2, -1.8), Size = 3.2, Angle = tilt, Closed = closed, Round = true });
             }
             else
             {
                 r.Near(Rig.Tube(new[] { P(-5, 0.5), P(0.5, -0.8), P(6, 1.6) }, new[] { 8.4, 8.8, 5.8 }), PartRole.Head);
-                r.Near(Rig.Oval(P(1.5, 3.6), 6.4, 5.4, tilt), PartRole.Head); // cheek pouch
+                r.Near(Rig.Oval(P(1.5, 3.6), 6.4, 5.4, tilt), PartRole.Muzzle); // cheek pouch (paler, like the chin)
                 RodentEar(r, P(-3.2, -7.6), 3.5, 3.4, tilt - 10 - earsBack);
-                r.Nose(Rig.NoseAt(P(9.6, 1.6), 1.1, tilt));
-                for (int i = 0; i < 3; i++) r.Whisker(P(8, 2.6 + i * 0.7), P(16.5 + i, 0.4 + i * 2.6));
-                r.Eyes.Add(new Eye { At = P(2.6, -2), Size = 2.2, Angle = tilt, Closed = closed, Round = true });
+                r.Nose(Rig.NoseAt(P(9.6, 1.6 + sniff * 0.3), 1.1, tilt));
+                r.Mouth(P(9.4, 2.4), 0.7, tilt + 8, false);
+                r.Blush(P(2.5, 3.6), 2.8, 1.8);
+                for (int i = 0; i < 3; i++) r.Whisker(P(8, 2.6 + i * 0.7), P(16.5 + i, 0.4 + i * 2.6 + sniff * (1 + i * 0.4)));
+                r.Eyes.Add(new Eye { At = P(2.6, -2), Size = 2.4, Angle = tilt, Closed = closed, Round = true });
             }
         }
 
-        static void RodentHeadFront(Rig r, PetKind k, Point c, double tilt, bool closed)
+        static void RodentHeadFront(Rig r, PetKind k, Point c, double tilt, bool closed, double sniff = 0, double flick = 0)
         {
             var m = new RotateTransform(tilt, c.X, c.Y);
             Point P(double x, double y) => m.Transform(new Point(c.X + x, c.Y + y));
             if (k == PetKind.Chinchilla)
             {
                 RodentEar(r, P(-7, -11.5), 6.2, 7.4, tilt - 18);
-                RodentEar(r, P(7, -11.5), 6.2, 7.4, tilt + 18);
+                RodentEar(r, P(7, -11.5), 6.2, 7.4, tilt + 18 + flick);
                 r.Near(Rig.Tube(new[] { P(-6, 1), P(0, -0.5), P(6, 1) }, new[] { 9.6, 10, 9.6 }), PartRole.Head);
                 r.Near(Rig.Oval(P(0, 4.6), 5, 3.6, tilt), PartRole.Muzzle);
-                r.Nose(Rig.NoseAt(P(0, 2.6), 1.3, tilt));
+                r.Nose(Rig.NoseAt(P(0, 2.6 + sniff * 0.35), 1.3, tilt));
+                r.Mouth(P(0, 3.4 + sniff * 0.2), 0.8, tilt, true);
+                r.Blush(P(-6, 3.4), 2.6, 1.6); r.Blush(P(6, 3.4), 2.6, 1.6);
                 for (int side = -1; side <= 1; side += 2)
-                    for (int i = 0; i < 4; i++) r.Whisker(P(side * 3, 4 + i * 0.6), P(side * (19 + i), 0 + i * 3.4));
-                r.Eyes.Add(new Eye { At = P(-4.7, -1.6), Size = 2.8, Angle = tilt, Closed = closed, Round = true });
-                r.Eyes.Add(new Eye { At = P(4.7, -1.6), Size = 2.8, Angle = tilt, Closed = closed, Round = true });
+                    for (int i = 0; i < 4; i++) r.Whisker(P(side * 3, 4 + i * 0.6), P(side * (19 + i), 0 + i * 3.4 + sniff * (1 + i * 0.5)));
+                r.Eyes.Add(new Eye { At = P(-4.7, -1.6), Size = 3.0, Angle = tilt, Closed = closed, Round = true });
+                r.Eyes.Add(new Eye { At = P(4.7, -1.6), Size = 3.0, Angle = tilt, Closed = closed, Round = true });
             }
             else
             {
                 RodentEar(r, P(-6.2, -7.6), 3.5, 3.4, tilt - 12);
-                RodentEar(r, P(6.2, -7.6), 3.5, 3.4, tilt + 12);
+                RodentEar(r, P(6.2, -7.6), 3.5, 3.4, tilt + 12 + flick);
                 r.Near(Rig.Tube(new[] { P(-6, 1), P(0, -0.5), P(6, 1) }, new[] { 8.6, 9, 8.6 }), PartRole.Head);
-                r.Near(Rig.Oval(P(-6.6, 3.6), 5, 4.4, tilt), PartRole.Head); // cheeks
-                r.Near(Rig.Oval(P(6.6, 3.6), 5, 4.4, tilt), PartRole.Head);
+                r.Near(Rig.Oval(P(-6.6, 3.6), 5, 4.4, tilt), PartRole.Muzzle); // cheeks
+                r.Near(Rig.Oval(P(6.6, 3.6), 5, 4.4, tilt), PartRole.Muzzle);
                 r.Near(Rig.Oval(P(0, 4), 3.6, 2.8, tilt), PartRole.Muzzle);
-                r.Nose(Rig.NoseAt(P(0, 2.4), 1.1, tilt));
+                r.Nose(Rig.NoseAt(P(0, 2.4 + sniff * 0.35), 1.1, tilt));
+                r.Mouth(P(0, 3.1 + sniff * 0.2), 0.7, tilt, true);
+                r.Blush(P(-6.4, 3.8), 2.6, 1.6); r.Blush(P(6.4, 3.8), 2.6, 1.6);
                 for (int side = -1; side <= 1; side += 2)
-                    for (int i = 0; i < 3; i++) r.Whisker(P(side * 3, 3.6 + i * 0.6), P(side * (15 + i), 1.4 + i * 2.8));
-                r.Eyes.Add(new Eye { At = P(-3.7, -1.8), Size = 2.1, Angle = tilt, Closed = closed, Round = true });
-                r.Eyes.Add(new Eye { At = P(3.7, -1.8), Size = 2.1, Angle = tilt, Closed = closed, Round = true });
+                    for (int i = 0; i < 3; i++) r.Whisker(P(side * 3, 3.6 + i * 0.6), P(side * (15 + i), 1.4 + i * 2.8 + sniff * (1 + i * 0.5)));
+                r.Eyes.Add(new Eye { At = P(-3.7, -1.8), Size = 2.3, Angle = tilt, Closed = closed, Round = true });
+                r.Eyes.Add(new Eye { At = P(3.7, -1.8), Size = 2.3, Angle = tilt, Closed = closed, Round = true });
             }
         }
 
@@ -90,9 +98,10 @@ namespace MonitorDeck.UI
         /// <summary>Points in a pose, lifted (hops) and turned (popcorn twist) about a centre.</summary>
         sealed class Frame
         {
-            public double Lift, Twist, Cx, Cy;
+            public double Lift, Twist, Cx, Cy, Sx = 1, Sy = 1;
             public Point P(double x, double y)
             {
+                x = Cx + (x - Cx) * Sx; y *= Sy; // stretch long in the air, squash on the ground
                 y -= Lift;
                 if (Twist == 0) return new Point(x, y);
                 double a = Twist * Math.PI / 180, cs = Math.Cos(a), sn = Math.Sin(a), dx = x - Cx, dy = y - (Cy - Lift);
@@ -126,28 +135,41 @@ namespace MonitorDeck.UI
         {
             if (k == PetKind.Chinchilla)
             {
-                var f = new Frame { Lift = Math.Max(0, Math.Sin(2 * Math.PI * u)) * 8 + low };
-                double sway = S(u) * 1.5, kick = Math.Max(0, Math.Sin(2 * Math.PI * u));
-                r.Far(Rig.Oval(f.P(-9 - kick * 3, -1 + f.Lift * 0.3), 6.5, 2.4), PartRole.Leg);
-                r.Far(Rig.Oval(f.P(11 + kick * 2, -1 + f.Lift * 0.2), 2.6, 1.9), PartRole.Leg);
-                r.Tail(new[] { f.P(-21 + wiggle, -14), f.P(-29, -20), f.P(-32, -30 + sway), f.P(-29, -38 + sway) }, false, new[] { 5.0, 6.4, 6.6, 5.2 });
+                // A hop: the body stretches long in the air and squashes down on landing; the bushy tail and the big
+                // ears lag behind the jump; the back feet push off and tuck, the front paws reach for the ground.
+                double air = Math.Max(0, Math.Sin(2 * Math.PI * u)), ground = Math.Max(0, -Math.Sin(2 * Math.PI * u));
+                double lag = Math.Max(0, Math.Sin(2 * Math.PI * (u - 0.12)));
+                var f = new Frame { Lift = air * 9 + low, Cx = -2, Sx = 1 + air * 0.1 - ground * 0.03, Sy = 1 - air * 0.04 - ground * 0.07 };
+                double sway = S(u) * 1.5, kick = air;
+                r.Far(Rig.Oval(f.P(-9 - kick * 5, -1 + kick * 3), 6.5, 2.4, kick * -25), PartRole.Leg);
+                r.Far(Rig.Oval(f.P(11 + kick * 4, -1 + kick * 1), 2.6, 1.9), PartRole.Leg);
+                r.Tail(new[] { f.P(-21 + wiggle, -14), f.P(-29, -20 + lag * 3), f.P(-33, -29 + sway + lag * 7), f.P(-31, -37 + sway + lag * 10) }, false, new[] { 5.0, 6.4, 6.8, 5.4 });
                 r.Near(Rig.Tube(new[] { f.P(-17 + wiggle, -12), f.P(-5, -16), f.P(7, -14), f.P(12, -17) }, new[] { 12.5, 13.5, 11, 8 }));
                 r.Near(Rig.Oval(f.P(-11 + wiggle, -8), 8, 7), PartRole.Leg); // haunch
-                r.Near(Rig.Oval(f.P(-6 - kick * 3, -1 + f.Lift * 0.3), 7, 2.5), PartRole.Leg);
-                r.Near(Rig.Oval(f.P(13 + kick * 2, -1 + f.Lift * 0.2), 2.8, 2), PartRole.Leg);
-                RodentHeadSide(r, k, f.P(17, -23), -4 + kick * 4, false, kick * 6);
+                r.Near(Rig.Oval(f.P(-6 - kick * 5, -1 + kick * 3), 7, 2.5, kick * -25), PartRole.Leg);
+                r.Near(Rig.Oval(f.P(13 + kick * 4, -1 + kick * 1), 2.8, 2), PartRole.Leg);
+                RodentHeadSide(r, k, f.P(17, -23 + ground * 1.2), -4 + kick * 5, false, lag * 16);
             }
             else
             {
-                double s1 = S(u), s2 = S(u + 0.5), bob = Math.Abs(s1) * 1.2;
-                var f = new Frame { Lift = bob + low };
-                r.Far(Rig.Oval(new Point(-8 + s2 * 3, -1), 3.2, 1.8), PartRole.Leg);
-                r.Far(Rig.Oval(new Point(9 + s1 * 3, -1), 2.6, 1.6), PartRole.Leg);
-                r.Near(Rig.Oval(f.P(-15 + wiggle, -8), 2.4, 2), PartRole.Tail);
+                // A scurry: quick little steps in diagonal pairs, each foot lifting as it swings forward, the round
+                // body bobbing twice a step and the head nodding along.
+                Point Foot(double baseX, double phase, double ry)
+                {
+                    double s = (u + phase) % 1, stride = 8;
+                    if (s < 0.55) return new Point(baseX + stride * (0.5 - s / 0.55), -1 - low * 0);
+                    double q = (s - 0.55) / 0.45;
+                    return new Point(baseX + stride * (-0.5 + q), -1 - Math.Sin(Math.PI * q) * 2.6);
+                }
+                double bob = (1 - Math.Cos(4 * Math.PI * u)) * 0.8;
+                var f = new Frame { Lift = bob + low, Cx = 0, Sy = 1 - bob * 0.025, Sx = 1 + bob * 0.02 };
+                r.Far(Rig.Oval(Foot(-8, 0.5, 1.8), 3.2, 1.8), PartRole.Leg);
+                r.Far(Rig.Oval(Foot(9, 0.0, 1.6), 2.6, 1.6), PartRole.Leg);
+                r.Near(Rig.Oval(f.P(-15 + wiggle, -8 + S(2 * u) * 0.6), 2.4, 2), PartRole.Tail);
                 r.Near(Rig.Tube(new[] { f.P(-11 + wiggle, -9), f.P(-2, -12.5), f.P(8, -11) }, new[] { 9.0, 11, 9 }));
-                r.Near(Rig.Oval(new Point(-8 + s1 * 3, -1), 3.4, 1.9), PartRole.Leg);
-                r.Near(Rig.Oval(new Point(9 + s2 * 3, -1), 2.8, 1.7), PartRole.Leg);
-                RodentHeadSide(r, k, f.P(13, -13), -2, false);
+                r.Near(Rig.Oval(Foot(-8, 0.0, 1.9), 3.4, 1.9), PartRole.Leg);
+                r.Near(Rig.Oval(Foot(9, 0.5, 1.7), 2.8, 1.7), PartRole.Leg);
+                RodentHeadSide(r, k, f.P(13, -13 + S(4 * u + 0.3) * 0.5), -2 + S(4 * u) * 2, false, 0, S(8 * u) * 0.5);
             }
         }
 
@@ -209,10 +231,16 @@ namespace MonitorDeck.UI
                     break;
                 }
                 default:
-                    r.Near(Rig.Oval(Q(6, -15), 2.4, 2.1), PartRole.Leg);
-                    r.Near(Rig.Oval(Q(5, -17), 2.4, 2.1), PartRole.Leg);
-                    RodentHeadFront(r, k, Q(2, chin ? -27 : -25), S(u) * 2, mode == RodentSit.Happy);
+                {
+                    // Sniffing the air in little bursts (nose and whiskers quiver), an ear flick, a curious tilt.
+                    double burst = Bump(u, 0.25, 0.12) + Bump(u, 0.7, 0.1);
+                    double sniff = mode == RodentSit.Happy ? 0 : Math.Sin(u * 2 * Math.PI * 9) * burst;
+                    double curious = mode == RodentSit.Happy ? 0 : Bump(u, 0.48, 0.1) * 9;
+                    r.Near(Rig.Oval(Q(6, -15 + sniff * 0.3), 2.4, 2.1), PartRole.Leg);
+                    r.Near(Rig.Oval(Q(5, -17 + sniff * 0.3), 2.4, 2.1), PartRole.Leg);
+                    RodentHeadFront(r, k, Q(2, (chin ? -27 : -25) + sniff * 0.25), S(u) * 2 + curious, mode == RodentSit.Happy, sniff, Bump(u, 0.88, 0.03) * 20);
                     break;
+                }
             }
         }
 
