@@ -25,8 +25,8 @@ namespace MonitorDeck.UI
             var sim = new WeatherSim { Mode = mode, Amount = 0.7, WindSetting = 0.35, PileUp = true, Screens = new List<RECT> { screen } };
             var bar = new RECT(0, 1032, 1920, 1080);
             var icons = new List<RECT> { new RECT(24, 24, 100, 110), new RECT(24, 130, 100, 216), new RECT(24, 236, 100, 322) };
-            RECT back = new RECT(260, 300, 1120, 820), front = new RECT(880, 520, 1560, 960);
-            double[] shots = { 1.5, 5, 12, 26, 26.4, 40 };
+            RECT back = new RECT(260, 300, 1120, 820), front = new RECT(880, 520, 1560, 960), widget = new RECT(1620, 140, 1860, 330);
+            double[] shots = { 5, 17.9, 19.3, 20.6, 26.4, 40 };
             var frames = new List<(double T, BitmapSource B)>();
             double t = 0;
             const double dt = 1 / 60.0;
@@ -34,12 +34,15 @@ namespace MonitorDeck.UI
             while (next < shots.Length)
             {
                 if (t >= 26 && front.Left == 880) front = new RECT(880 - 300, 520, 1560 - 300, 960); // drag the front window
+                // The pointer: from 18 s to 21 s it sweeps left to right along the top of the back window, through its snow.
+                double k = Math.Clamp((t - 18) / 3, 0, 1);
+                sim.SetCursor(t < 18 ? 1400 : 300 + 780 * k, t < 18 ? 120 : back.Top - 3, dt);
                 if ((int)(t / dt) % 6 == 0)
-                    sim.SetSurfaces(Weather.BuildSurfaces(new List<(string, RECT)> { ("w:front", front), ("w:back", back) }, new List<(string, RECT)> { ("bar", bar) }, icons,
+                    sim.SetSurfaces(Weather.BuildSurfaces(new List<(string, RECT)> { ("w:front", front), ("w:back", back), ("w:widget", widget) }, new List<(string, RECT)> { ("bar", bar) }, icons,
                         new List<(RECT, RECT)> { (screen, new RECT(0, 0, 1920, 1032)) }));
                 sim.Step(dt);
                 t += dt;
-                if (t >= shots[next]) { frames.Add((t, Render(sim, screen, bar, icons, back, front, inFront))); next++; }
+                if (t >= shots[next]) { frames.Add((t, Render(sim, screen, bar, icons, back, front, widget, inFront))); next++; }
             }
             Save(frames, Path.Combine(dir, "weather-" + mode.Replace(" ", "") + (inFront ? "-front" : "") + ".png"));
         }
@@ -101,13 +104,15 @@ namespace MonitorDeck.UI
             });
         }
 
-        static BitmapSource Render(WeatherSim sim, RECT screen, RECT bar, List<RECT> icons, RECT back, RECT front, bool inFront)
+        static BitmapSource Render(WeatherSim sim, RECT screen, RECT bar, List<RECT> icons, RECT back, RECT front, RECT widget, bool inFront)
         {
             var dv = new DrawingVisual();
             using (var dc = dv.RenderOpen())
             {
                 dc.DrawRectangle(new LinearGradientBrush(Color.FromRgb(38, 58, 92), Color.FromRgb(18, 24, 40), 90), null, new Rect(0, 0, screen.Width, screen.Height));
                 foreach (var ic in icons) dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromRgb(90, 150, 230)), null, new Rect(ic.Left + 14, ic.Top + 6, 48, 48), 6, 6);
+                dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(200, 60, 70, 96)), null, new Rect(widget.Left, widget.Top, widget.Width, widget.Height), 12, 12);
+                dc.DrawText(new FormattedText("12:34", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface("Segoe UI"), 54, Brushes.White, 1), new Point(widget.Left + 50, widget.Top + 50));
                 if (!inFront) WeatherArt.Draw(dc, sim, screen); // weather on the desktop layer, behind windows
                 foreach (var w in new[] { back, front })
                 {
@@ -116,6 +121,13 @@ namespace MonitorDeck.UI
                 }
                 dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(235, 26, 28, 36)), null, new Rect(bar.Left, bar.Top, bar.Width, bar.Height));
                 if (inFront) WeatherArt.Draw(dc, sim, screen);
+                // The pointer, as a small arrow with its tip at the cursor position.
+                if (!double.IsNaN(sim.CursorX))
+                {
+                    var arrow = Geometry.Parse("M 0,0 L 0,22 L 6,17 L 10,26 L 14,24 L 10,16 L 17,16 Z").Clone();
+                    arrow.Transform = new TranslateTransform(sim.CursorX, sim.CursorY);
+                    dc.DrawGeometry(Brushes.White, new Pen(Brushes.Black, 1.5), arrow);
+                }
             }
             var rtb = new RenderTargetBitmap(screen.Width, screen.Height, 96, 96, PixelFormats.Pbgra32);
             rtb.Render(dv);

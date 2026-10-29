@@ -25,6 +25,9 @@ namespace MonitorDeck.Core
         public event Action<IntPtr> Destroyed;
         public event Action<IntPtr> NameChanged;
         public event Action<IntPtr> LocationChanged;
+        /// <summary>One of MonitorDeck's own windows hid or closed (the hooks above skip our own windows).</summary>
+        public event Action<IntPtr> OwnGone;
+        readonly WinEventProc _ownProc;
 
         public WinEventWatcher()
         {
@@ -35,6 +38,10 @@ namespace MonitorDeck.Core
             Hook(Win32.EVENT_OBJECT_DESTROY, Win32.EVENT_OBJECT_HIDE, true);
             Hook(Win32.EVENT_OBJECT_NAMECHANGE, Win32.EVENT_OBJECT_NAMECHANGE, true);
             Hook(Win32.EVENT_OBJECT_CLOAKED, Win32.EVENT_OBJECT_UNCLOAKED, true);
+            // Our own windows closing or hiding, so effects can play on MonitorDeck's windows too.
+            _ownProc = (hook, evt, hwnd, idObject, idChild, thread, time) => { if (hwnd != IntPtr.Zero && idObject == 0 && idChild == 0 && evt != Win32.EVENT_OBJECT_SHOW) try { OwnGone?.Invoke(hwnd); } catch (Exception ex) { Log.Error(ex, "Own window gone"); } };
+            var own = Win32.SetWinEventHook(Win32.EVENT_OBJECT_DESTROY, Win32.EVENT_OBJECT_HIDE, IntPtr.Zero, _ownProc, (uint)Environment.ProcessId, 0, Win32.WINEVENT_OUTOFCONTEXT);
+            if (own != IntPtr.Zero) _hooks.Add(own);
         }
 
         void Hook(uint min, uint max, bool skipOwn)

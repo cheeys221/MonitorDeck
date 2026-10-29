@@ -157,10 +157,103 @@ namespace MonitorDeck.UI
                 if (p.Age > p.Life || !Update(p, dt)) Particles.RemoveAt(i);
             }
             SettlePiles(dt);
+            Interact(dt);
             // Gusts lift resting leaves now and then.
             if (gust > 0.35 && Leaves)
                 foreach (var p in Particles)
                     if (p.Resting && p.Kind == Kind.Leaf && _r.NextDouble() < dt * gust * 0.8) Fall(p, Wind * 0.6, -Rnd(120, 260));
+        }
+
+        // ---------------- the mouse ----------------
+
+        public double CursorX = double.NaN, CursorY, CursorVx, CursorVy;
+
+        /// <summary>Where the pointer is now (screen pixels); its speed is worked out from the last position.</summary>
+        public void SetCursor(double x, double y, double dt)
+        {
+            if (!double.IsNaN(CursorX) && dt > 0)
+            {
+                double vx = (x - CursorX) / dt, vy = (y - CursorY) / dt;
+                CursorVx = CursorVx * 0.4 + Math.Clamp(vx, -6000, 6000) * 0.6;
+                CursorVy = CursorVy * 0.4 + Math.Clamp(vy, -6000, 6000) * 0.6;
+            }
+            CursorX = x;
+            CursorY = y;
+        }
+
+        /// <summary>
+        /// The pointer as a physical thing: it pushes falling snow and leaves aside (and drags them along when it's
+        /// moving), rain splashes off it like a tiny umbrella, it kicks up resting leaves, and moving it through a
+        /// snow pile ploughs a channel, throwing clumps and banking snow up ahead of it.
+        /// </summary>
+        void Interact(double dt)
+        {
+            if (double.IsNaN(CursorX)) return;
+            double cx = CursorX, cy = CursorY, speed = Math.Sqrt(CursorVx * CursorVx + CursorVy * CursorVy);
+            int count = Particles.Count;
+            for (int i = 0; i < count; i++)
+            {
+                var p = Particles[i];
+                double dx = p.X - cx, dy = p.Y - cy, d = Math.Sqrt(dx * dx + dy * dy);
+                if (d > 90) continue;
+                double ax = d < 0.5 ? 0 : dx / d, ay = d < 0.5 ? -1 : dy / d;
+                switch (p.Kind)
+                {
+                    case Kind.Rain:
+                        // The pointer's tip and arrow shelter a small patch: drops splash off its top.
+                        if (!p.Resting && p.Vy > 0 && dx > -3 && dx < 14 && dy > -10 && dy < 4)
+                        {
+                            for (int k = 0; k < 3 && Particles.Count < 4500; k++)
+                                Particles.Add(new Particle { Kind = Kind.Splash, X = p.X, Y = cy - 2, Vx = CursorVx * 0.3 + Rnd(-110, 110), Vy = -Rnd(100, 220) + Math.Min(0, CursorVy * 0.3), Size = 1.5, Life = Rnd(0.18, 0.3), Depth = 1 });
+                            p.Life = 0;
+                        }
+                        break;
+                    case Kind.Snow:
+                    case Kind.Clump:
+                    case Kind.Leaf:
+                        if (p.Resting)
+                        {
+                            if (p.Kind == Kind.Leaf && d < 42 && speed > 60)
+                                Fall(p, CursorVx * 0.7 + ax * 160, -Rnd(150, 320) + Math.Min(0, CursorVy * 0.4)); // kicked up
+                            break;
+                        }
+                        double R = p.Kind == Kind.Leaf ? 85 : 70;
+                        if (d >= R) break;
+                        double f = 1 - d / R;
+                        // Pushed out of the way, and swept along with the pointer when it moves.
+                        p.Vx += (ax * 520 + CursorVx * 0.9) * f * dt * 7;
+                        p.Vy += (ay * 520 + CursorVy * 0.9) * f * dt * 7;
+                        p.Vx = Math.Clamp(p.Vx, -1600, 1600);
+                        p.Vy = Math.Clamp(p.Vy, -1200, 1600);
+                        if (p.Kind == Kind.Leaf) p.Spin += (CursorVx >= 0 ? 1 : -1) * f * 400 * dt;
+                        break;
+                }
+            }
+
+            // Ploughing through snow piles.
+            if (speed < 40) return;
+            foreach (var pile in Piles.Values)
+            {
+                if (cy > pile.Y + 6 || cy < pile.Y - 40) continue;
+                int c = (int)((cx - pile.Anchor) / Bin);
+                if (c < -6 || c > pile.H.Length + 6) continue;
+                double allowed = Math.Max(0, pile.Y - cy - 2); // snow can't stay above the pointer's tip
+                int dir = CursorVx >= 0 ? 1 : -1;
+                int thrown = 0;
+                for (int i = Math.Max(0, c - 5); i <= Math.Min(pile.H.Length - 1, c + 5); i++)
+                {
+                    double edge = Math.Abs(i - c) / 6.0;
+                    double limit = allowed + edge * edge * 14; // a rounded channel
+                    if (pile.H[i] <= limit) continue;
+                    double excess = pile.H[i] - limit;
+                    pile.H[i] = limit;
+                    // Some banks up ahead of the pointer, the rest flies.
+                    int ahead = i + dir * 7;
+                    if (ahead >= 0 && ahead < pile.H.Length) pile.H[ahead] += excess * 0.35;
+                    for (double e = excess * 0.65; e > 1.5 && thrown < 14; e -= 3, thrown++)
+                        Clump(pile.Anchor + (i + 0.5) * Bin, pile.Y - limit - 2, CursorVx * 0.6 + Rnd(-90, 90), -Rnd(120, 300) + Math.Min(0, CursorVy * 0.4));
+                }
+            }
         }
 
         void Spawn(double dt)

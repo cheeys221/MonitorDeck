@@ -44,7 +44,7 @@ namespace MonitorDeck.UI
         /// <summary>A window started moving or resizing.</summary>
         public void OnMoveSizeStart(IntPtr h)
         {
-            if (!_wobblyOn || h == IntPtr.Zero || WindowUtil.IsOwn(h) || !WindowUtil.IsAppWindow(h)) return;
+            if (!_wobblyOn || h == IntPtr.Zero || !WindowUtil.IsAppWindow(h)) return; // MonitorDeck's own windows wobble too
             if (!CanHide(h)) return;
             try
             {

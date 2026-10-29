@@ -169,7 +169,7 @@ namespace MonitorDeck.UI
                 var w = Win32.WindowFromPoint(pt);
                 if (w == IntPtr.Zero) return;
                 var root = Win32.GetAncestor(w, 2); // GA_ROOT
-                if (root == IntPtr.Zero || WindowUtil.IsOwn(root) || !WindowUtil.IsAppWindow(root)) return;
+                if (root == IntPtr.Zero || !WindowUtil.IsAppWindow(root)) return; // MonitorDeck's own windows (settings) included
                 var frame = WindowUtil.GetFrame(root);
                 uint dpi = GetDpiForWindow(root);
                 double k = (dpi == 0 ? 96 : dpi) / 96.0;

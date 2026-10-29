@@ -122,6 +122,8 @@ namespace MonitorDeck.UI
             _last = now;
             try
             {
+                Win32.GetCursorPos(out var cur);
+                _sim.SetCursor(cur.X, cur.Y, dt);
                 _sim.Step(dt);
                 foreach (var s in _skies) if (s.Showing) s.View.InvalidateVisual();
             }
@@ -146,7 +148,14 @@ namespace MonitorDeck.UI
                 if (!Win32.IsWindowVisible(h) || Win32.IsIconic(h)) return true;
                 if (WindowUtil.GetPid(h) == own)
                 {
-                    if (WindowUtil.GetTitle(h) == "MonitorDeck taskbar") { Win32.GetWindowRect(h, out var br); if (br.Width > 0) bars.Add(("bar:" + h, br)); }
+                    var title = WindowUtil.GetTitle(h);
+                    if (title == "MonitorDeck taskbar") { Win32.GetWindowRect(h, out var br); if (br.Width > 0) bars.Add(("bar:" + h, br)); }
+                    // Widgets, the dock and MonitorDeck's own windows (settings) catch the weather like any window.
+                    else if (title == "MonitorDeck widget" || title == "MonitorDeck dock" || WindowUtil.IsAppWindow(h))
+                    {
+                        var r = WindowUtil.GetFrame(h);
+                        if (r.Width > 30 && r.Height > 20 && !WindowUtil.IsCloaked(h)) wins.Add(("w:" + h, r));
+                    }
                     return true;
                 }
                 if (WindowUtil.IsShell(h))
