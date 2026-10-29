@@ -33,7 +33,7 @@ namespace MonitorDeck.UI
     /// </summary>
     public sealed partial class MinimizeEffects : IDisposable
     {
-        public static readonly string[] Styles = { "Off", "Genie", "Scale", "Fade", "Drop" };
+        public static readonly string[] Styles = { "Off", "Genie", "Scale", "Fade", "Drop", "Vortex", "Wave", "Elastic", "Jelly", "Roll up", "Spin" };
 
         readonly Engine _engine;
         readonly Dispatcher _ui = Dispatcher.CurrentDispatcher;
@@ -245,7 +245,7 @@ namespace MonitorDeck.UI
                 bool towardSide = Math.Abs(Center(anim.To).Y - Center(anim.Visible).Y) < anim.Visible.Height / 2.0
                                   && (anim.To.Right < anim.Visible.Left || anim.To.Left > anim.Visible.Right);
                 if (anim.Style == "Genie" && towardSide) anim.Style = "Scale";
-                anim.Duration = (anim.Style switch { "Genie" => 520, "Scale" => 330, "Fade" => 230, _ => 300 }) / _speed;
+                anim.Duration = (anim.Style switch { "Genie" => 520, "Scale" => 330, "Fade" => 230, "Vortex" => 620, "Wave" => 560, "Elastic" => 540, "Jelly" => 620, "Roll up" => 720, "Spin" => 520, _ => 300 }) / _speed;
 
                 // Only cover the area the animation passes through: a smaller overlay is much less work to redraw each frame.
                 var area = Union(anim.From, anim.To);
@@ -336,8 +336,15 @@ namespace MonitorDeck.UI
             a.FrameTimes.Add(a.Clock.Elapsed.TotalMilliseconds);
             double t = Clamp01(a.Clock.Elapsed.TotalMilliseconds / a.Duration);
             if (a.Restoring) t = 1 - t; // the same path, backwards
+            FrameAt(a, t);
+        }
+
+        void FrameAt(Anim a, double t)
+        {
             var o = a.Origin;
-            switch (a.Style)
+            if (a.Mesh != null && WarpFrame(a, t)) return; // the bending styles (Vortex, Wave, …)
+            var style = a.Mesh == null && WarpStyles.Contains(a.Style) ? "Scale" : a.Style; // no picture to bend: plain scale
+            switch (style)
             {
                 case "Genie":
                     if (a.Mesh != null) GenieMesh(a, t);
@@ -580,7 +587,7 @@ namespace MonitorDeck.UI
         /// <summary>A picture drawn as a grid the graphics card can bend: each row's left and right edge can move.</summary>
         sealed class MeshView
         {
-            public const int Cols = 8;
+            public const int Cols = 16;
             public int Rows { get; }
             public ModelVisual3D Visual { get; }
             readonly MeshGeometry3D _mesh = new MeshGeometry3D();
@@ -613,6 +620,9 @@ namespace MonitorDeck.UI
                 var material = new DiffuseMaterial(_brush);
                 Visual = new ModelVisual3D { Content = new GeometryModel3D(_mesh, material) { BackMaterial = material } };
             }
+
+            /// <summary>Puts one grid point anywhere on the overlay (pixels; y grows downwards).</summary>
+            public void SetPoint(int r, int c, double x, double y) => _points[r * (Cols + 1) + c] = new Point3D(x, -y, 0);
 
             /// <summary>Sets one row: its left and right edge and height on the overlay (pixels; y grows downwards).</summary>
             public void SetRow(int r, double left, double right, double y)
@@ -747,6 +757,33 @@ namespace MonitorDeck.UI
             }
 
             public void RemoveMesh(MeshView mesh) => _view.Children.Remove(mesh.Visual);
+
+#if DEBUG
+            Grid _offRoot;
+
+            /// <summary>Test builds: lay the overlay out over an area without showing any window, for Snapshot().</summary>
+            public void Offscreen(RECT r)
+            {
+                _area = r;
+                Origin = new Point(r.Left, r.Top);
+                _camera.Width = r.Width;
+                _camera.Position = new Point3D(r.Width / 2.0, -r.Height / 2.0, 10);
+                Layer.RenderTransform = Transform.Identity;
+                _offRoot = (Grid)Content;
+                Content = null;
+            }
+
+            public BitmapSource Snapshot()
+            {
+                _offRoot.Measure(new Size(_area.Width, _area.Height));
+                _offRoot.Arrange(new Rect(0, 0, _area.Width, _area.Height));
+                _offRoot.UpdateLayout();
+                var rtb = new RenderTargetBitmap(_area.Width, _area.Height, 96, 96, PixelFormats.Pbgra32);
+                rtb.Render(_offRoot);
+                rtb.Freeze();
+                return rtb;
+            }
+#endif
             public void AddVisual(ModelVisual3D v) => _view.Children.Add(v);
             public void RemoveVisual(ModelVisual3D v) => _view.Children.Remove(v);
 

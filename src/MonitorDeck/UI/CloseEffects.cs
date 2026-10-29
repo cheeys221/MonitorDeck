@@ -30,7 +30,8 @@ namespace MonitorDeck.UI
     public sealed partial class MinimizeEffects
     {
         public static readonly string[] CloseStyles = { "Off", "Explosion", "Burn away", "Shatter", "Disintegrate", "TV off", "Black hole", "Melt", "Glitch", "Shredder", "Fly away", "Pixelate",
-            "Minecraft", "Game Over", "Coin collect", "K.O.", "Line clear", "Teleport", "Brick breaker", "Space shooter", "Fruit slice", "Wasted", "You died", "Snake" };
+            "Minecraft", "Game Over", "Coin collect", "K.O.", "Line clear", "Teleport", "Brick breaker", "Space shooter", "Fruit slice", "Wasted", "You died", "Snake",
+            "Balloon pop", "Butterflies", "Fireworks", "Ink in water", "Unzip", "Paper plane" };
 
         string _closeStyle = "Off";
         double _closeSpeed = 1;
@@ -256,7 +257,9 @@ namespace MonitorDeck.UI
             return style switch
             {
                 "Explosion" or "Shatter" or "Disintegrate" or "Shredder" or "Fly away" or "Minecraft" or "Coin collect" or "K.O." or "Line clear" or "Teleport"
-                    or "Brick breaker" or "Space shooter" or "Fruit slice" or "You died" or "Snake" => Union(r, mon),
+                    or "Brick breaker" or "Space shooter" or "Fruit slice" or "You died" or "Snake"
+                    or "Balloon pop" or "Butterflies" or "Fireworks" or "Unzip" or "Paper plane" => Union(r, mon),
+                "Ink in water" => Inflate(r, (int)(Math.Max(r.Width, r.Height) * 0.12) + 20),
                 "Wasted" => Inflate(r, (int)(Math.Max(r.Width, r.Height) * 0.08) + 20),
                 "Game Over" => Inflate(r, 20),
                 "Glitch" => Inflate(r, Math.Max(40, r.Width / 10)),
@@ -470,7 +473,7 @@ namespace MonitorDeck.UI
             public readonly List<UIElement> Elements = new List<UIElement>();
         }
 
-        static readonly string[] ShaderStyles = { "Burn away", "Black hole", "Melt", "Glitch", "Pixelate", "Game Over", "Teleport", "Wasted", "You died" };
+        static readonly string[] ShaderStyles = { "Burn away", "Black hole", "Melt", "Glitch", "Pixelate", "Game Over", "Teleport", "Wasted", "You died", "Ink in water" };
 
         void StartClose(Primed p, string style, double speed, long gone)
         {
@@ -483,14 +486,32 @@ namespace MonitorDeck.UI
                 Cover(CloseArea(style, r));
                 // Closing a window activates the next one, and an always-on-top one would come up over the overlay.
                 Win32.SetWindowPos(_overlay.Hwnd, Win32.HWND_TOPMOST, 0, 0, 0, 0, Win32.SWP_NOMOVE | Win32.SWP_NOSIZE | Win32.SWP_NOACTIVATE);
-                a.Duration = style switch
-                {
-                    "Explosion" => 1100, "Burn away" => 1500, "Shatter" => 1300, "Disintegrate" => 1600,
-                    "TV off" => 700, "Black hole" => 1000, "Glitch" => 750, "Shredder" => 1500, "Fly away" => 750, "Pixelate" => 900,
-                    "Minecraft" => 1700, "Game Over" => 1700, "Coin collect" => 1100, "K.O." => 1500, "Line clear" => 1300, "Teleport" => 1100,
-                    "Brick breaker" => 1900, "Space shooter" => 2000, "Fruit slice" => 1300, "Wasted" => 2000, "You died" => 2400, "Snake" => 1900, _ => 1300,
-                } / speed;
-                a.Frame = style switch
+                a.Duration = CloseDuration(style) / speed;
+                a.Frame = MakeClose(a, p, style, ext);
+                a.Clock = Stopwatch.StartNew();
+                a.Frame(0, 0);
+                _closes.Add(a);
+                _overlay.Animating(true, OnRendering);
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "Close effect start");
+                RemoveClose(a);
+                Done(null, IntPtr.Zero, false);
+            }
+        }
+
+        static double CloseDuration(string style) => style switch
+        {
+            "Explosion" => 1100, "Burn away" => 1500, "Shatter" => 1300, "Disintegrate" => 1600,
+            "TV off" => 700, "Black hole" => 1000, "Glitch" => 750, "Shredder" => 1500, "Fly away" => 750, "Pixelate" => 900,
+            "Minecraft" => 1700, "Game Over" => 1700, "Coin collect" => 1100, "K.O." => 1500, "Line clear" => 1300, "Teleport" => 1100,
+            "Brick breaker" => 1900, "Space shooter" => 2000, "Fruit slice" => 1300, "Wasted" => 2000, "You died" => 2400, "Snake" => 1900,
+            "Balloon pop" => 1900, "Butterflies" => 2000, "Fireworks" => 2300, "Ink in water" => 1800, "Unzip" => 1700, "Paper plane" => 2200, _ => 1300,
+        };
+
+        /// <summary>Sets up the chosen effect and returns its per-frame drawing.</summary>
+        Action<double, double> MakeClose(CloseAnim a, Primed p, string style, int ext) => style switch
                 {
                     "Explosion" => Explosion(a, p),
                     "Burn away" => BurnAway(a, p),
@@ -514,20 +535,14 @@ namespace MonitorDeck.UI
                     "Wasted" => Wasted(a, p),
                     "You died" => YouDied(a, p),
                     "Snake" => Snake(a, p),
+                    "Balloon pop" => Balloon(a, p),
+                    "Butterflies" => Butterflies(a, p),
+                    "Fireworks" => Fireworks(a, p),
+                    "Ink in water" => InkInWater(a, p),
+                    "Unzip" => Unzip(a, p),
+                    "Paper plane" => PaperPlane(a, p),
                     _ => Melt(a, p, ext),
                 };
-                a.Clock = Stopwatch.StartNew();
-                a.Frame(0, 0);
-                _closes.Add(a);
-                _overlay.Animating(true, OnRendering);
-            }
-            catch (Exception ex)
-            {
-                Log.Error(ex, "Close effect start");
-                RemoveClose(a);
-                Done(null, IntPtr.Zero, false);
-            }
-        }
 
         /// <summary>One frame of every close effect (called from the overlay's frame loop).</summary>
         void CloseFrames()
@@ -1315,7 +1330,7 @@ float4 main(float2 uv : TEXCOORD) : COLOR
                     if (_shadersOk == true)
                     {
                         var src = style switch { "Burn away" => BurnHlsl, "Black hole" => BlackHoleHlsl, "Glitch" => GlitchHlsl, "Pixelate" => PixelateHlsl,
-                            "Game Over" => GameOverHlsl, "Teleport" => TeleportHlsl, "Wasted" or "You died" => WastedHlsl, _ => MeltHlsl };
+                            "Game Over" => GameOverHlsl, "Teleport" => TeleportHlsl, "Wasted" or "You died" => WastedHlsl, "Ink in water" => InkHlsl, _ => MeltHlsl };
                         int hr = D3DCompile(src, (IntPtr)src.Length, style, IntPtr.Zero, IntPtr.Zero, "main", "ps_3_0", 1 << 15, 0, out var blob, out var errors);
                         if (hr >= 0 && blob != null)
                         {

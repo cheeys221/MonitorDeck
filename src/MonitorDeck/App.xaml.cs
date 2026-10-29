@@ -27,6 +27,17 @@ namespace MonitorDeck
                 Shutdown();
                 return;
             }
+#if DEBUG
+            // Test builds: draw effects off-screen into contact sheets and quit (--fx-test <folder> <close|min> <style,style,…>).
+            int fxArg = Array.IndexOf(e.Args, "--fx-test");
+            if (fxArg >= 0 && fxArg + 3 < e.Args.Length)
+            {
+                try { UI.MinimizeEffects.RenderTest(e.Args[fxArg + 1], e.Args[fxArg + 2], e.Args[fxArg + 3].Split(',')); }
+                catch (Exception ex) { System.IO.File.WriteAllText(System.IO.Path.Combine(e.Args[fxArg + 1], "fx-test-error.txt"), ex.ToString()); }
+                Shutdown();
+                return;
+            }
+#endif
 
             _singleInstance = new Mutex(true, "MonitorDeck.SingleInstance", out _ownsMutex);
             if (!_ownsMutex)
