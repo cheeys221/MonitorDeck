@@ -1286,8 +1286,19 @@ namespace MonitorDeck.UI
                 if (inFlyout && click != TrayClick.LeftDoubleClick && _trayFlyout != null) _trayFlyout.IsOpen = false;
                 // Apps look up "the taskbar" to decide which way their menu opens: make that the bar you clicked.
                 _manager.Tray?.SetTaskbarRect(BarRect());
+                if (click != TrayClick.LeftDoubleClick) WatchTrayMenu(item);
                 _manager.Tray?.Click(item, click, x, y);
             }
+            // A second click on the icon whose menu is open just closes that menu (the press already did, or this does).
+            bool ClosedInstead()
+            {
+                if (!_trayClosePress) return false;
+                _trayClosePress = false;
+                CloseTrayMenu(item);
+                return true;
+            }
+            b.PreviewMouseRightButtonDown += (s, e) => _trayClosePress = TrayMenuWasOpen(item);
+            b.PreviewMouseLeftButtonDown += (s, e) => _trayClosePress = e.ClickCount == 1 && TrayMenuWasOpen(item);
             b.MouseLeftButtonDown += (s, e) =>
             {
                 if (e.ClickCount == 2) { _trayPress = null; Send(TrayClick.LeftDoubleClick); e.Handled = true; return; }
@@ -1307,11 +1318,69 @@ namespace MonitorDeck.UI
             {
                 bool wasPress = _trayPress == b;
                 _trayPress = null;
-                if (wasPress && !_trayDragging) Send(TrayClick.LeftClick);
+                if (wasPress && !_trayDragging && !ClosedInstead()) Send(TrayClick.LeftClick);
                 e.Handled = true;
             };
-            b.MouseRightButtonUp += (s, e) => { Send(TrayClick.RightClick); e.Handled = true; };
+            b.MouseRightButtonUp += (s, e) => { if (!ClosedInstead()) Send(TrayClick.RightClick); e.Handled = true; };
             return b;
+        }
+
+        // ---- clicking a tray icon again closes the menu it opened ----
+        // The app draws its own menu, so after a click MonitorDeck keeps an eye on whether that app has a menu or
+        // pop-up open. Pressing the same icon while it is shows the click was meant to close it.
+
+        static TrayIconItem _trayMenuFor;
+        static IntPtr _trayFgBefore;
+        static DateTime _trayMenuSeenAt = DateTime.MinValue, _trayClickedAt;
+        static System.Windows.Threading.DispatcherTimer _trayMenuWatch;
+        static bool _trayClosePress;
+
+        static bool SameIcon(TrayIconItem a, TrayIconItem b) =>
+            a != null && b != null && (ReferenceEquals(a, b) || b.Matches(a.OwnerHwnd, a.Id, a.Guid));
+
+        /// <summary>Does the app behind this tray icon have a menu, or a caption-less pop-up it opened, showing now?</summary>
+        static bool TrayMenuOpen(TrayIconItem item)
+        {
+            uint pid = WindowUtil.GetPid(new IntPtr((int)item.OwnerHwnd));
+            if (pid == 0) return false;
+            for (var h = Win32.FindWindowEx(IntPtr.Zero, IntPtr.Zero, "#32768", null); h != IntPtr.Zero; h = Win32.FindWindowEx(IntPtr.Zero, h, "#32768", null))
+                if (Win32.IsWindowVisible(h) && WindowUtil.GetPid(h) == pid) return true; // a standard menu
+            var fg = Win32.GetForegroundWindow();
+            return fg != IntPtr.Zero && fg != _trayFgBefore && WindowUtil.GetPid(fg) == pid
+                && (Win32.GetStyle(fg) & Win32.WS_CAPTION) != Win32.WS_CAPTION; // the app's own flyout window
+        }
+
+        static void WatchTrayMenu(TrayIconItem item)
+        {
+            _trayMenuFor = item;
+            _trayClickedAt = DateTime.UtcNow;
+            _trayMenuSeenAt = DateTime.MinValue;
+            _trayFgBefore = Win32.GetForegroundWindow();
+            if (_trayMenuWatch == null)
+            {
+                _trayMenuWatch = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
+                _trayMenuWatch.Tick += (s, e) =>
+                {
+                    var now = DateTime.UtcNow;
+                    if (_trayMenuFor == null) { _trayMenuWatch.Stop(); return; }
+                    if (TrayMenuOpen(_trayMenuFor)) _trayMenuSeenAt = now;
+                    else if ((now - _trayClickedAt).TotalSeconds > 4 && (now - _trayMenuSeenAt).TotalSeconds > 1) { _trayMenuFor = null; _trayMenuWatch.Stop(); }
+                };
+            }
+            _trayMenuWatch.Start();
+        }
+
+        /// <summary>At the press: was this icon's menu open (now, or a moment ago before the press closed it)?</summary>
+        static bool TrayMenuWasOpen(TrayIconItem item) =>
+            SameIcon(_trayMenuFor, item) && ((DateTime.UtcNow - _trayMenuSeenAt).TotalMilliseconds < 200 || TrayMenuOpen(item));
+
+        static void CloseTrayMenu(TrayIconItem item)
+        {
+            _trayMenuFor = null;
+            // If a standard menu is somehow still up, cancel it (WM_CANCELMODE to the app's tray window).
+            uint pid = WindowUtil.GetPid(new IntPtr((int)item.OwnerHwnd));
+            for (var h = Win32.FindWindowEx(IntPtr.Zero, IntPtr.Zero, "#32768", null); h != IntPtr.Zero; h = Win32.FindWindowEx(IntPtr.Zero, h, "#32768", null))
+                if (Win32.IsWindowVisible(h) && WindowUtil.GetPid(h) == pid) { Win32.PostMessage(new IntPtr((int)item.OwnerHwnd), 0x001F, IntPtr.Zero, IntPtr.Zero); break; }
         }
 
         // ---- dragging tray icons between the ^ flyout and the bar ----
