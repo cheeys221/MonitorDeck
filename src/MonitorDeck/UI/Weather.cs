@@ -40,7 +40,7 @@ namespace MonitorDeck.UI
         public void Configure(WeatherSettings s)
         {
             if (s == null || s.Mode == "Off") { Stop(); return; }
-            var mode = s.Mode; double amount = s.Amount / 100.0, wind = s.Wind / 100.0; bool pile = s.Pile, front = s.InFront;
+            var mode = s.Mode; double amount = s.Amount / 100.0, wind = s.Wind / 100.0; bool pile = s.Pile, front = !s.BehindWindows;
             EnsureThread();
             _d.BeginInvoke(new Action(() =>
             {
@@ -66,7 +66,7 @@ namespace MonitorDeck.UI
             _thread = new Thread(() =>
             {
                 _d = Dispatcher.CurrentDispatcher;
-                _surfaceTimer = new DispatcherTimer(DispatcherPriority.Normal, _d) { Interval = TimeSpan.FromMilliseconds(100) };
+                _surfaceTimer = new DispatcherTimer(DispatcherPriority.Normal, _d) { Interval = TimeSpan.FromMilliseconds(33) };
                 _surfaceTimer.Tick += (s, e) => { try { RefreshSurfaces(); } catch (Exception ex) { Log.Error(ex, "Weather surfaces"); } };
                 ready.Set();
                 Dispatcher.Run();
@@ -117,9 +117,14 @@ namespace MonitorDeck.UI
 
         void OnFrame(object sender, EventArgs e)
         {
-            double now = _clock.Elapsed.TotalSeconds, dt = now - _last;
-            if (dt < 1 / 42.0) return; // about 40 frames a second: smooth enough, and much lighter than every screen refresh
+            // Paced by the screen's own frame times, so motion is even: every frame on a 60 Hz screen, a steady every
+            // 2nd or 3rd frame on faster ones (never a mix of skipped and drawn frames, which looks jerky).
+            double now = e is RenderingEventArgs re ? re.RenderingTime.TotalSeconds : _clock.Elapsed.TotalSeconds;
+            double dt = now - _last;
+            if (_last == 0) { _last = now; return; }
+            if (dt < 1 / 65.0) return;
             _last = now;
+            if (dt > 0.1) dt = 1 / 60.0; // after a pause (the PC was busy or asleep), carry on instead of jumping ahead
             try
             {
                 Win32.GetCursorPos(out var cur);
@@ -132,9 +137,12 @@ namespace MonitorDeck.UI
 
         // ---------------- what things can land on ----------------
 
+        int _zTick;
+
         void RefreshSurfaces()
         {
             if (!_running && _skies.Count == 0) return;
+            _zTick++;
             var mons = Monitors.GetAll();
             if (mons.Count != _skies.Count || mons.Any(m => !_skies.Any(s => s.Area.SameAs(m.Bounds)))) { BuildSkies(); return; }
 
@@ -175,6 +183,7 @@ namespace MonitorDeck.UI
                 bool full = fgFrame.Width > 0 && fgFrame.Left <= s.Area.Left && fgFrame.Top <= s.Area.Top && fgFrame.Right >= s.Area.Right && fgFrame.Bottom >= s.Area.Bottom;
                 s.Show(!full);
                 if (!_inFront) s.KeepAtBottom();
+                else if (_zTick % 30 == 0) s.KeepOnTop(); // about once a second: stay above widgets and windows that are pinned on top
             }
 
             // Desktop icons come from a slower lookup, refreshed in the background.
@@ -333,6 +342,11 @@ namespace MonitorDeck.UI
                 Showing = on;
             }
 
+            public void KeepOnTop()
+            {
+                if (Showing) Win32.SetWindowPos(_hwnd, Win32.HWND_TOPMOST, 0, 0, 0, 0, Win32.SWP_NOMOVE | Win32.SWP_NOSIZE | Win32.SWP_NOACTIVATE);
+            }
+
             public void KeepAtBottom()
             {
                 if (Showing) Win32.SetWindowPos(_hwnd, new IntPtr(1), 0, 0, 0, 0, Win32.SWP_NOMOVE | Win32.SWP_NOSIZE | Win32.SWP_NOACTIVATE);
@@ -393,16 +407,35 @@ namespace MonitorDeck.UI
                 bool any = false;
                 for (int i = i0; i <= i1; i++) if (pile.H[i] > 0.4) { any = true; break; }
                 if (!any) continue;
+                // A soft, rounded top: the heights are smoothed over a few neighbours and drawn as curves through
+                // the midpoints, so single flakes landing don't make the edge flicker in little steps.
+                double H(int i)
+                {
+                    double sum = 0, wsum = 0;
+                    for (int k = -3; k <= 3; k++)
+                    {
+                        int j = i + k;
+                        if (j < 0 || j >= pile.H.Length) continue;
+                        double wk = 4 - Math.Abs(k);
+                        sum += pile.H[j] * wk; wsum += wk;
+                    }
+                    return wsum > 0 ? sum / wsum : 0;
+                }
                 var g = new StreamGeometry();
                 using (var c = g.Open())
                 {
                     double baseY = s.Y - oy + 1;
                     c.BeginFigure(new Point(s.X0 - ox, baseY), true, true);
-                    for (int i = i0; i <= i1; i++)
+                    Point Top(int i) => new Point(Math.Clamp(pile.Anchor + (i + 0.5) * WeatherSim.Bin, s.X0, s.X1) - ox, baseY - H(i));
+                    var prev = Top(i0);
+                    c.LineTo(prev, true, true);
+                    for (int i = i0 + 1; i <= i1; i++)
                     {
-                        double x = Math.Clamp(pile.Anchor + (i + 0.5) * WeatherSim.Bin, s.X0, s.X1);
-                        c.LineTo(new Point(x - ox, baseY - pile.H[i]), true, true);
+                        var cur = Top(i);
+                        c.QuadraticBezierTo(prev, new Point((prev.X + cur.X) / 2, (prev.Y + cur.Y) / 2), true, true);
+                        prev = cur;
                     }
+                    c.LineTo(prev, true, true);
                     c.LineTo(new Point(s.X1 - ox, baseY), true, true);
                 }
                 g.Freeze();

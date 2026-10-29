@@ -76,7 +76,7 @@ namespace MonitorDeck.UI
             var before = desk.Select(p => GetPixel(dc, p.X, p.Y)).ToList();
             var cpu0 = System.Diagnostics.Process.GetCurrentProcess().TotalProcessorTime; var wall0 = DateTime.UtcNow;
             var w = new Weather();
-            w.Configure(new MonitorDeck.Core.WeatherSettings { Mode = "Snow", Amount = 60, Wind = 30, Pile = true, InFront = front });
+            w.Configure(new MonitorDeck.Core.WeatherSettings { Mode = "Snow", Amount = 60, Wind = 30, Pile = true, BehindWindows = !front });
             System.Threading.Tasks.Task.Run(() =>
             {
                 System.Threading.Thread.Sleep(seconds * 1000 / 2);

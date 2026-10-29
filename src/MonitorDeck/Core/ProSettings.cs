@@ -128,8 +128,8 @@ namespace MonitorDeck.Core
         public int Wind { get; set; } = 30;
         /// <summary>Snow builds up and leaves settle on things.</summary>
         public bool Pile { get; set; } = true;
-        /// <summary>Fall in front of windows instead of only on the desktop behind them.</summary>
-        public bool InFront { get; set; }
+        /// <summary>Only on the desktop, behind windows and widgets (off: in front of everything).</summary>
+        public bool BehindWindows { get; set; }
     }
 
     public sealed class CursorSettings
