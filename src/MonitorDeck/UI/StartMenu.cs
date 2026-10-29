@@ -18,6 +18,7 @@ namespace MonitorDeck.UI
     public sealed class StartMenu : GlassPanel
     {
         static StartMenu _open;
+        static readonly object ToggleKey = new object();
         readonly Engine _engine;
         readonly StartMenuSettings _s;
         readonly TextBox _search;
@@ -31,9 +32,10 @@ namespace MonitorDeck.UI
         public static void Toggle(Engine engine, RECT? anchor, string edge)
         {
             if (_open != null) { _open.CloseAnimated(); return; }
+            if (PopupToggle.JustClosed(ToggleKey)) return; // the click on Start already closed it
             var menu = new StartMenu(engine);
             _open = menu;
-            menu.Closed += (s, e) => _open = null;
+            menu.Closed += (s, e) => { _open = null; PopupToggle.Closed(ToggleKey); };
             if (anchor is RECT r) menu.ShowNear(r, edge);
             else
             {

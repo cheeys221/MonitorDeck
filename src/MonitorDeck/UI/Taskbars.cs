@@ -624,7 +624,7 @@ namespace MonitorDeck.UI
                 clockHost = MakeHoverHost(_clock, "Calendar and notifications", () =>
                 {
                     if (_s.ClockFlyout) ToggleFlyout(clockHost, () => new ClockFlyout(_s));
-                    else Win32.PressKeys((byte)Win32.VK_LWIN, (byte)'N');
+                    else OpenWindowsPanel((byte)'N');
                 });
                 clockHost.Padding = Vertical ? new Thickness(4, 8, 4, 8) : new Thickness(12, 0, 12, 0);
                 _clock.Foreground = TextBrush;
@@ -646,7 +646,7 @@ namespace MonitorDeck.UI
                     g.Margin = Vertical ? new Thickness(0, 4, 0, 4) : new Thickness(5, 0, 5, 0);
                     _system.Children.Add(g);
                 }
-                var host = MakeHoverHost(_system, null, () => Win32.PressKeys((byte)Win32.VK_LWIN, (byte)'A'));
+                var host = MakeHoverHost(_system, null, () => OpenWindowsPanel((byte)'A'));
                 host.Padding = Vertical ? new Thickness(0, 4, 0, 4) : new Thickness(6, 0, 6, 0);
                 host.MouseWheel += (s, e) => { Win32.PressKeys(e.Delta > 0 ? (byte)0xAF : (byte)0xAE); UpdateStatus(); };
                 // The speaker icon opens MonitorDeck's sound panel (outputs, per-app volume, mic).
@@ -740,8 +740,35 @@ namespace MonitorDeck.UI
                 Child = child,
             };
             Hoverable(b, Colors.Transparent);
-            if (click != null) b.MouseLeftButtonUp += (s, e) => { click(); e.Handled = true; };
+            if (click != null)
+            {
+                b.PreviewMouseLeftButtonDown += (s, e) =>
+                {
+                    var fg = Win32.GetForegroundWindow();
+                    _frontAtPress = fg == IntPtr.Zero ? "" : WindowUtil.GetProcessName(fg);
+                };
+                b.MouseLeftButtonUp += (s, e) => { click(); e.Handled = true; };
+            }
             return b;
+        }
+
+        /// <summary>The program in front when a bar button was pressed (Windows' panels close on that press).</summary>
+        string _frontAtPress = "";
+
+        /// <summary>
+        /// Opens one of Windows' panels with its shortcut (Win + key; 0 = just Win for Start). If that same panel was
+        /// in front when the button was pressed, the press closed it, so this click leaves it closed.
+        /// </summary>
+        void OpenWindowsPanel(byte key)
+        {
+            var front = _frontAtPress;
+            _frontAtPress = "";
+            bool wasOpen = key == 0
+                ? front is "StartMenuExperienceHost" or "SearchHost"
+                : front is "ShellHost" or "ShellExperienceHost"; // Quick Settings and notifications
+            if (wasOpen) return;
+            if (key == 0) Win32.PressKeys((byte)Win32.VK_LWIN);
+            else Win32.PressKeys((byte)Win32.VK_LWIN, key);
         }
 
         // ---------------- sizes, spacing and animation helpers ----------------
@@ -933,7 +960,7 @@ namespace MonitorDeck.UI
             else if (_manager.Engine.Settings.StartMenu.Enabled)
                 StartMenu.Toggle(_manager.Engine, _startHost != null ? RectOf(_startHost) : BarRect(), _s.Edge);
             else
-                Win32.PressKeys((byte)Win32.VK_LWIN);
+                OpenWindowsPanel(0);
         }
 
         /// <summary>Where an element of the bar is on screen, in pixels.</summary>
@@ -947,15 +974,25 @@ namespace MonitorDeck.UI
         /// <summary>Opens a glass flyout next to a bar element, or closes it if it's already open.</summary>
         void ToggleFlyout(FrameworkElement anchor, Func<GlassPanel> create)
         {
-            if (_flyout != null && _flyout.IsVisible) { var f = _flyout; _flyout = null; f.CloseAnimated(); return; }
+            if (_flyout != null && _flyout.IsVisible)
+            {
+                var f = _flyout;
+                bool same = _flyoutAnchor == anchor;
+                _flyout = null;
+                f.CloseAnimated();
+                if (same) return; // second click on the same button: just close it
+            }
+            if (PopupToggle.JustClosed(anchor)) return; // this click's press already closed it
             var panel = create();
             _flyout = panel;
+            _flyoutAnchor = anchor;
             _menuOpen = true;
-            panel.Closed += (s, e) => { if (_flyout == panel) _flyout = null; _menuOpen = false; };
+            panel.Closed += (s, e) => { if (_flyout == panel) _flyout = null; _menuOpen = false; PopupToggle.Closed(anchor); };
             panel.ShowNear(RectOf(anchor), _s.Edge);
         }
 
         GlassPanel _flyout;
+        FrameworkElement _flyoutAnchor;
 
         // ---------------- extra buttons: media, desktops, brightness, resolution ----------------
 
@@ -1457,9 +1494,10 @@ namespace MonitorDeck.UI
                     PopupAnimation = PopupAnimation.Fade,
                 };
                 _trayFlyout.Opened += (s, e) => { _menuOpen = true; Menus.MakeGlass(_trayFlyout.Child); };
-                _trayFlyout.Closed += (s, e) => _menuOpen = false;
+                _trayFlyout.Closed += (s, e) => { _menuOpen = false; PopupToggle.Closed(_chevron); };
             }
             if (_trayFlyout.IsOpen) { _trayFlyout.IsOpen = false; return; }
+            if (PopupToggle.JustClosed(_chevron)) return;
             FillTrayFlyout();
             _trayFlyout.IsOpen = true;
         }
@@ -2487,8 +2525,9 @@ namespace MonitorDeck.UI
                 "Right" => PlacementMode.Left,
                 _ => PlacementMode.Top,
             };
+            if (PopupToggle.JustClosed(anchor)) return; // clicking the same button again closes its menu
             _menuOpen = true;
-            menu.Closed += (s, e) => _menuOpen = false;
+            menu.Closed += (s, e) => { _menuOpen = false; PopupToggle.Closed(anchor); };
             menu.IsOpen = true;
         }
 

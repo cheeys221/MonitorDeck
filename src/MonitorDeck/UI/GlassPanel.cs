@@ -10,6 +10,37 @@ using MonitorDeck.Native;
 namespace MonitorDeck.UI
 {
     /// <summary>
+    /// Makes taskbar buttons toggle their menus: one click opens, the next click closes.
+    /// A pop-up closes itself as soon as the mouse goes down outside it, and the button that opened it counts as
+    /// outside, so without this the same click would close the menu on the way down and open it again on the way up.
+    /// </summary>
+    public static class PopupToggle
+    {
+        static object _key;
+        static DateTime _at;
+        static bool _byPress;
+
+        /// <summary>Call when a pop-up opened from <paramref name="key"/> (usually its button) closes.</summary>
+        public static void Closed(object key)
+        {
+            _key = key;
+            _at = DateTime.UtcNow;
+            _byPress = (Win32.GetAsyncKeyState(0x01) & 0x8000) != 0 || (Win32.GetAsyncKeyState(0x02) & 0x8000) != 0;
+        }
+
+        /// <summary>
+        /// True if the pop-up from <paramref name="key"/> was closed by the press of the click being handled now,
+        /// so that click should stop there instead of opening it again. Counts once.
+        /// </summary>
+        public static bool JustClosed(object key)
+        {
+            bool yes = key != null && Equals(key, _key) && _byPress && (DateTime.UtcNow - _at).TotalMilliseconds < 1500;
+            if (yes) _key = null;
+            return yes;
+        }
+    }
+
+    /// <summary>
     /// A frosted-glass popup window with Windows 11 rounded corners. Used by the Start menu, command
     /// palette, window switcher and the taskbar's flyouts. Closes when it loses focus or Esc is pressed.
     /// </summary>
