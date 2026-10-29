@@ -55,6 +55,7 @@ namespace MonitorDeck.UI
             Loaded += (s, e) =>
             {
                 if (Content is FrameworkElement root) AnimateIn(root, 8);
+                ShowMinerSkin();
                 if (Nav.SelectedIndex < 0) Nav.SelectedIndex = 0; // keep a page that was asked for before the window finished loading
                 RefreshMonitors();
                 InitExtras();
@@ -75,6 +76,40 @@ namespace MonitorDeck.UI
         public string[] CloseStyles => MinimizeEffects.CloseStyles;
 
         void TryCloseEffect_Click(object sender, RoutedEventArgs e) => App.CurrentEngine?.MinimizeFx?.PreviewClose(this);
+
+        void ShowMinerSkin()
+        {
+            if (MinerSkinLabel == null) return;
+            var path = _engine.Settings.Pro.Windows.MinerSkin;
+            MinerSkinLabel.Text = string.IsNullOrEmpty(path) || !System.IO.File.Exists(path) ? "Built-in miner" : "Your skin";
+        }
+
+        void MinerSkinChoose_Click(object sender, RoutedEventArgs e)
+        {
+            var file = PickFile(this, "Choose a character skin", "Skin pictures|*.png|All files|*.*");
+            if (file == null) return;
+            if (!MinimizeEffects.IsSkin(file, out var problem))
+            {
+                MessageBox.Show(this, problem ?? "That picture isn't a character skin.", "MonitorDeck", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+            // Keep a copy, so the effect still works if the original file is moved or deleted.
+            var copy = System.IO.Path.Combine(AppPaths.DataDir, "miner-skin.png");
+            System.IO.File.Copy(file, copy, true);
+            _engine.Settings.Pro.Windows.MinerSkin = copy;
+            _engine.MinimizeFx?.SetMinerSkin(copy);
+            _engine.Save();
+            ShowMinerSkin();
+            SetStatus("Skin loaded. Pick the Minecraft close effect and press Try it to see it.");
+        }
+
+        void MinerSkinReset_Click(object sender, RoutedEventArgs e)
+        {
+            _engine.Settings.Pro.Windows.MinerSkin = "";
+            _engine.MinimizeFx?.SetMinerSkin("");
+            _engine.Save();
+            ShowMinerSkin();
+        }
         public string[] WindowsOnChoices => TaskbarSettings.WindowsOnChoices;
         public IReadOnlyList<TimeZoneInfo> TimeZones { get; } = TimeZoneInfo.GetSystemTimeZones();
 

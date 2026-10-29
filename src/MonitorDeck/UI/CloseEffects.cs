@@ -29,7 +29,8 @@ namespace MonitorDeck.UI
     /// </summary>
     public sealed partial class MinimizeEffects
     {
-        public static readonly string[] CloseStyles = { "Off", "Explosion", "Burn away", "Shatter", "Disintegrate", "TV off", "Black hole", "Melt", "Glitch", "Shredder", "Fly away", "Pixelate" };
+        public static readonly string[] CloseStyles = { "Off", "Explosion", "Burn away", "Shatter", "Disintegrate", "TV off", "Black hole", "Melt", "Glitch", "Shredder", "Fly away", "Pixelate",
+            "Minecraft", "Game Over", "Coin collect", "K.O.", "Line clear", "Teleport" };
 
         string _closeStyle = "Off";
         double _closeSpeed = 1;
@@ -55,6 +56,7 @@ namespace MonitorDeck.UI
         {
             _closeStyle = CloseStyles.Contains(s?.CloseEffect) ? s.CloseEffect : "Off";
             _closeSpeed = Math.Clamp((s?.CloseSpeed ?? 100) / 100.0, 0.25, 4);
+            _minerSkin = s?.MinerSkin ?? "";
             if (CloseOn) StartInputWatch();
             else
             {
@@ -252,7 +254,8 @@ namespace MonitorDeck.UI
             var mon = Monitors.FromPoint(r.Left + r.Width / 2, r.Top + r.Height / 2).Bounds;
             return style switch
             {
-                "Explosion" or "Shatter" or "Disintegrate" or "Shredder" or "Fly away" => Union(r, mon),
+                "Explosion" or "Shatter" or "Disintegrate" or "Shredder" or "Fly away" or "Minecraft" or "Coin collect" or "K.O." or "Line clear" or "Teleport" => Union(r, mon),
+                "Game Over" => Inflate(r, 20),
                 "Glitch" => Inflate(r, Math.Max(40, r.Width / 10)),
                 "Burn away" => Inflate(r, 60),
                 "Black hole" => Inflate(r, (int)(Math.Max(r.Width, r.Height) * 0.25)),
@@ -464,7 +467,7 @@ namespace MonitorDeck.UI
             public readonly List<UIElement> Elements = new List<UIElement>();
         }
 
-        static readonly string[] ShaderStyles = { "Burn away", "Black hole", "Melt", "Glitch", "Pixelate" };
+        static readonly string[] ShaderStyles = { "Burn away", "Black hole", "Melt", "Glitch", "Pixelate", "Game Over", "Teleport" };
 
         void StartClose(Primed p, string style, double speed, long gone)
         {
@@ -480,7 +483,8 @@ namespace MonitorDeck.UI
                 a.Duration = style switch
                 {
                     "Explosion" => 1100, "Burn away" => 1500, "Shatter" => 1300, "Disintegrate" => 1600,
-                    "TV off" => 700, "Black hole" => 1000, "Glitch" => 750, "Shredder" => 1500, "Fly away" => 750, "Pixelate" => 900, _ => 1300,
+                    "TV off" => 700, "Black hole" => 1000, "Glitch" => 750, "Shredder" => 1500, "Fly away" => 750, "Pixelate" => 900,
+                    "Minecraft" => 1700, "Game Over" => 1700, "Coin collect" => 1100, "K.O." => 1500, "Line clear" => 1300, "Teleport" => 1100, _ => 1300,
                 } / speed;
                 a.Frame = style switch
                 {
@@ -494,6 +498,12 @@ namespace MonitorDeck.UI
                     "Shredder" => Shredder(a, p),
                     "Fly away" => FlyAway(a, p),
                     "Pixelate" => Pixelate(a, p),
+                    "Minecraft" => BlockBreak(a, p),
+                    "Game Over" => GameOver(a, p),
+                    "Coin collect" => Coin(a, p),
+                    "K.O." => KnockOut(a, p),
+                    "Line clear" => LineClear(a, p),
+                    "Teleport" => Teleport(a, p),
                     _ => Melt(a, p, ext),
                 };
                 a.Clock = Stopwatch.StartNew();
@@ -555,9 +565,9 @@ namespace MonitorDeck.UI
             return e;
         }
 
-        PieceMesh AddMesh(CloseAnim a, BitmapSource picture, Point[] uv, int[] tris, Color glow)
+        PieceMesh AddMesh(CloseAnim a, BitmapSource picture, Point[] uv, int[] tris, Color glow, Color? tint = null)
         {
-            var m = new PieceMesh(picture, uv, tris, glow);
+            var m = new PieceMesh(picture, uv, tris, glow, tint);
             _overlay.AddVisual(m.Visual);
             a.Visuals.Add(m.Visual);
             return m;
@@ -1294,7 +1304,8 @@ float4 main(float2 uv : TEXCOORD) : COLOR
                     _shadersOk ??= RenderCapability.IsPixelShaderVersionSupported(3, 0);
                     if (_shadersOk == true)
                     {
-                        var src = style switch { "Burn away" => BurnHlsl, "Black hole" => BlackHoleHlsl, "Glitch" => GlitchHlsl, "Pixelate" => PixelateHlsl, _ => MeltHlsl };
+                        var src = style switch { "Burn away" => BurnHlsl, "Black hole" => BlackHoleHlsl, "Glitch" => GlitchHlsl, "Pixelate" => PixelateHlsl,
+                            "Game Over" => GameOverHlsl, "Teleport" => TeleportHlsl, _ => MeltHlsl };
                         int hr = D3DCompile(src, (IntPtr)src.Length, style, IntPtr.Zero, IntPtr.Zero, "main", "ps_3_0", 1 << 15, 0, out var blob, out var errors);
                         if (hr >= 0 && blob != null)
                         {
@@ -1397,7 +1408,7 @@ float4 main(float2 uv : TEXCOORD) : COLOR
             readonly ImageBrush _brush;
             readonly SolidColorBrush _glow;
 
-            public PieceMesh(BitmapSource picture, Point[] uv, int[] tris, Color glow)
+            public PieceMesh(BitmapSource picture, Point[] uv, int[] tris, Color glow, Color? tint = null)
             {
                 Points = new Point3D[uv.Length];
                 var tc = new PointCollection(uv); tc.Freeze();
@@ -1409,7 +1420,7 @@ float4 main(float2 uv : TEXCOORD) : COLOR
                 RenderOptions.SetBitmapScalingMode(_brush, BitmapScalingMode.Linear);
                 _glow = new SolidColorBrush(glow) { Opacity = 0 };
                 var material = new MaterialGroup();
-                material.Children.Add(new DiffuseMaterial(_brush));
+                material.Children.Add(new DiffuseMaterial(_brush) { Color = tint ?? Colors.White }); // a grey tint shades it darker
                 material.Children.Add(new EmissiveMaterial(_glow));
                 Visual = new ModelVisual3D { Content = new GeometryModel3D(_mesh, material) { BackMaterial = material } };
             }

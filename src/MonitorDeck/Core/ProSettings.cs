@@ -70,6 +70,8 @@ namespace MonitorDeck.Core
         public string CloseEffect { get; set; } = "Off";
         /// <summary>Close effect speed in percent.</summary>
         public int CloseSpeed { get; set; } = 100;
+        /// <summary>A character skin picture (64×64 or 64×32) for the miner in the "Minecraft" close effect; empty = the built-in miner.</summary>
+        public string MinerSkin { get; set; } = "";
         /// <summary>Windows jiggle like jelly while you drag them.</summary>
         public bool WobblyWindows { get; set; }
         /// <summary>How much they jiggle, 0 (firm) to 100 (very).</summary>
