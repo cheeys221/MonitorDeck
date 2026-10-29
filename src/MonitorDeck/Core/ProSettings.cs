@@ -78,6 +78,11 @@ namespace MonitorDeck.Core
         public int PickaxeSize { get; set; } = 100;
         /// <summary>A picture of the user's to use as the pickaxe (handle at the bottom left); empty = the built-in one.</summary>
         public string PickaxePicture { get; set; } = "";
+        /// <summary>Extra turn of the pickaxe in the hand, in degrees (positive = clockwise).</summary>
+        public int PickaxeAngle { get; set; }
+        /// <summary>Moves the pickaxe in the hand, in the miner's own pixels (positive = forward / down).</summary>
+        public int PickaxeX { get; set; }
+        public int PickaxeY { get; set; }
         /// <summary>Windows jiggle like jelly while you drag them.</summary>
         public bool WobblyWindows { get; set; }
         /// <summary>How much they jiggle, 0 (firm) to 100 (very).</summary>

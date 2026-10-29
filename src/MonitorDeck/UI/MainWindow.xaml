@@ -1360,16 +1360,41 @@
                                 </StackPanel>
                                 <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
                                     <TextBlock Text="Pickaxe" VerticalAlignment="Center" Width="100"/>
-                                    <ComboBox Width="110" SelectedItem="{Binding Pro.Windows.PickaxeMaterial}" ItemsSource="{Binding PickaxeMaterials, RelativeSource={RelativeSource AncestorType=Window}}"/>
+                                    <ComboBox Width="110" SelectedItem="{Binding Pro.Windows.PickaxeMaterial}" ItemsSource="{Binding PickaxeMaterials, RelativeSource={RelativeSource AncestorType=Window}}" SelectionChanged="PickaxeLook_Changed"/>
                                     <TextBlock x:Name="PickaxePictureLabel" Margin="12,0,0,0" Width="58" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                                     <Button Content="Own picture…" Margin="12,0,0,0" Padding="14,4" Click="PickaxePicture_Click"/>
                                     <Button Content="Built-in" Margin="8,0,0,0" Padding="14,4" Click="PickaxeReset_Click"/>
                                 </StackPanel>
                                 <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
                                     <TextBlock Text="Pickaxe size" VerticalAlignment="Center" Width="100"/>
-                                    <Slider x:Name="PickaxeSizeSlider" Width="220" Minimum="40" Maximum="160" IsSnapToTickEnabled="True" TickFrequency="10" Value="{Binding Pro.Windows.PickaxeSize}" VerticalAlignment="Center"/>
+                                    <Slider x:Name="PickaxeSizeSlider" Width="220" Minimum="40" Maximum="160" IsSnapToTickEnabled="True" TickFrequency="10" Value="{Binding Pro.Windows.PickaxeSize}" VerticalAlignment="Center" ValueChanged="PickaxeLook_Changed"/>
                                     <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" Text="{Binding Value, ElementName=PickaxeSizeSlider, StringFormat={}{0:0}%}"/>
                                 </StackPanel>
+                                <Grid Margin="0,10,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="Pickaxe angle" VerticalAlignment="Center" Width="100"/>
+                                            <Slider x:Name="PickaxeAngleSlider" Width="220" Minimum="-180" Maximum="180" IsSnapToTickEnabled="True" TickFrequency="5" Value="{Binding Pro.Windows.PickaxeAngle}" VerticalAlignment="Center" ValueChanged="PickaxeLook_Changed"/>
+                                            <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" Text="{Binding Value, ElementName=PickaxeAngleSlider, StringFormat={}{0:0}°}"/>
+                                        </StackPanel>
+                                        <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                            <TextBlock Text="Left / right" VerticalAlignment="Center" Width="100"/>
+                                            <Slider x:Name="PickaxeXSlider" Width="220" Minimum="-12" Maximum="12" IsSnapToTickEnabled="True" TickFrequency="1" Value="{Binding Pro.Windows.PickaxeX}" VerticalAlignment="Center" ValueChanged="PickaxeLook_Changed"/>
+                                            <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" Text="{Binding Value, ElementName=PickaxeXSlider}"/>
+                                        </StackPanel>
+                                        <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                            <TextBlock Text="Up / down" VerticalAlignment="Center" Width="100"/>
+                                            <Slider x:Name="PickaxeYSlider" Width="220" Minimum="-12" Maximum="12" IsSnapToTickEnabled="True" TickFrequency="1" Value="{Binding Pro.Windows.PickaxeY}" VerticalAlignment="Center" ValueChanged="PickaxeLook_Changed"/>
+                                            <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" Text="{Binding Value, ElementName=PickaxeYSlider}"/>
+                                        </StackPanel>
+                                        <Button Content="Reset position" HorizontalAlignment="Left" Margin="100,10,0,0" Padding="14,4" Click="PickaxePositionReset_Click"/>
+                                    </StackPanel>
+                                    <Border Grid.Column="1" x:Name="MinerPreviewHost" Width="150" Height="170" Margin="24,0,0,0" HorizontalAlignment="Left" CornerRadius="8" Background="#22000000" ClipToBounds="True" ToolTip="Preview: how the miner holds the pickaxe"/>
+                                </Grid>
                                 <TextBlock Style="{StaticResource Sub}" Margin="0,6,0,0" Text="For the Minecraft effect: pick a character skin picture (64×64 or 64×32 .png) and the miner wears it. The pickaxe can be wood, stone, iron, gold or diamond, any size, or your own square picture of a tool (handle at the bottom left, head at the top right)."/>
                             </StackPanel>
                         </Border>

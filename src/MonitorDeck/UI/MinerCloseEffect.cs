@@ -70,7 +70,7 @@ namespace MonitorDeck.UI
 
             if (_look != null)
             {
-                SetPickaxe(_look.PickaxeMaterial, _look.PickaxeSize, _look.PickaxePicture);
+                UsePickaxe(_look);
                 _minerSkin = _look.MinerSkin ?? "";
             }
             var miner = BuildMiner(u, out var frontArm, out var backArm, out var frontLeg, out var backLeg, out var flip, LoadSkin(_minerSkin));
@@ -317,13 +317,32 @@ namespace MonitorDeck.UI
 
         // The pickaxe the miner carries (set from settings): material, size in percent, and an optional picture of the user's.
         static string _pickMaterial = "Iron", _pickPicture = "";
-        static double _pickSize = 1;
+        static double _pickSize = 1, _pickAngle, _pickX, _pickY;
 
-        public void SetPickaxe(string material, int sizePercent, string picture)
+        public void SetPickaxe(WindowLookSettings s) => UsePickaxe(s);
+
+        static void UsePickaxe(WindowLookSettings s)
         {
-            _pickMaterial = PickaxeMaterials.Contains(material) ? material : "Iron";
-            _pickSize = Math.Clamp(sizePercent / 100.0, 0.4, 1.6);
-            _pickPicture = picture ?? "";
+            if (s == null) return;
+            _pickMaterial = PickaxeMaterials.Contains(s.PickaxeMaterial) ? s.PickaxeMaterial : "Iron";
+            _pickSize = Math.Clamp(s.PickaxeSize / 100.0, 0.4, 1.6);
+            _pickPicture = s.PickaxePicture ?? "";
+            _pickAngle = Math.Clamp(s.PickaxeAngle, -180, 180);
+            _pickX = Math.Clamp(s.PickaxeX, -12, 12);
+            _pickY = Math.Clamp(s.PickaxeY, -12, 12);
+        }
+
+        /// <summary>
+        /// A still picture of the miner holding the pickaxe as set in <paramref name="s"/> (for the settings page), its
+        /// arm held forward so the tool is easy to see.
+        /// </summary>
+        public static FrameworkElement MinerPreview(WindowLookSettings s, double u)
+        {
+            UsePickaxe(s);
+            var fig = BuildMiner(u, out var frontArm, out _, out _, out _, out _, LoadSkin(s?.MinerSkin));
+            frontArm.Angle = -35;
+            fig.Visibility = Visibility.Visible;
+            return fig;
         }
 
         /// <summary>
@@ -336,7 +355,10 @@ namespace MonitorDeck.UI
             double size = 16 * 0.62 * u * _pickSize, grip = size / 16;
             var pick = new Image { Source = sprite, Stretch = Stretch.Fill, Width = size, Height = size };
             RenderOptions.SetBitmapScalingMode(pick, BitmapScalingMode.NearestNeighbor);
-            Canvas.SetLeft(pick, ox - 3.5 * grip); Canvas.SetTop(pick, oy - 12.4 * u - 12.5 * grip); // grip pixel in the hand
+            // The grip pixel goes in the hand, moved by the user's left/right and up/down (miner pixels), and the tool
+            // turns around that grip by the user's angle.
+            Canvas.SetLeft(pick, ox - 3.5 * grip + _pickX * u); Canvas.SetTop(pick, oy - 12.4 * u - 12.5 * grip + _pickY * u);
+            pick.RenderTransform = new RotateTransform(_pickAngle, 3.5 * grip, 12.5 * grip);
             arm.Children.Add(pick);
         }
 

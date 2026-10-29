@@ -57,6 +57,7 @@ namespace MonitorDeck.UI
                 if (Content is FrameworkElement root) AnimateIn(root, 8);
                 ShowMinerSkin();
                 ShowPickaxe();
+                RefreshMinerPreview();
                 if (Nav.SelectedIndex < 0) Nav.SelectedIndex = 0; // keep a page that was asked for before the window finished loading
                 RefreshMonitors();
                 InitExtras();
@@ -101,10 +102,41 @@ namespace MonitorDeck.UI
             _engine.MinimizeFx?.SetMinerSkin(copy);
             _engine.Save();
             ShowMinerSkin();
+            RefreshMinerPreview();
             SetStatus("Skin loaded. Pick the Minecraft close effect and press Try it to see it.");
         }
 
         public string[] PickaxeMaterials => MinimizeEffects.PickaxeMaterials;
+
+        /// <summary>Redraws the little miner next to the pickaxe sliders (after the change reaches the settings).</summary>
+        void RefreshMinerPreview()
+        {
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (MinerPreviewHost == null || _engine?.Settings?.Pro?.Windows == null) return;
+                try
+                {
+                    var fig = MinimizeEffects.MinerPreview(_engine.Settings.Pro.Windows, 4.2);
+                    // Show it at screen pixels: the miner is drawn in pixels, the page in scaled units.
+                    var dpi = VisualTreeHelper.GetDpi(this);
+                    fig.LayoutTransform = new ScaleTransform(1 / dpi.DpiScaleX, 1 / dpi.DpiScaleY);
+                    fig.HorizontalAlignment = HorizontalAlignment.Center;
+                    MinerPreviewHost.Child = new Viewbox { Child = fig, Stretch = Stretch.Uniform, Margin = new Thickness(6) };
+                }
+                catch (Exception ex) { Log.Error(ex, "Miner preview"); }
+            }), System.Windows.Threading.DispatcherPriority.Background);
+        }
+
+        void PickaxeLook_Changed(object sender, RoutedEventArgs e) => RefreshMinerPreview();
+
+        void PickaxePositionReset_Click(object sender, RoutedEventArgs e)
+        {
+            var w = _engine.Settings.Pro.Windows;
+            w.PickaxeAngle = 0; w.PickaxeX = 0; w.PickaxeY = 0;
+            PickaxeAngleSlider.Value = 0; PickaxeXSlider.Value = 0; PickaxeYSlider.Value = 0;
+            _engine.Save();
+            RefreshMinerPreview();
+        }
 
         void ShowPickaxe()
         {
@@ -127,6 +159,7 @@ namespace MonitorDeck.UI
             _engine.Settings.Pro.Windows.PickaxePicture = copy;
             _engine.Save();
             ShowPickaxe();
+            RefreshMinerPreview();
             SetStatus("Tool picture loaded. Press Try it with the Minecraft effect to see it.");
         }
 
