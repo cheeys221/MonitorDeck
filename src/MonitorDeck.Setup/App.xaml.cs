@@ -48,6 +48,20 @@ namespace MonitorDeck.Setup
                 return;
             }
 
+            if (quiet)
+            {
+                // A quiet update (the app's own updater asks for this): install over the old copy with the same
+                // choices as before, start it again, and show the window only if something goes wrong.
+                try
+                {
+                    var o = Installer.QuietOptions();
+                    Installer.Install(o, new Progress<(double, string)>());
+                    Installer.Launch(o.Directory);
+                    Shutdown();
+                    return;
+                }
+                catch { }
+            }
             new SetupWindow(SetupMode.Install, null).Show();
         }
 

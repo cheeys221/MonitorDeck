@@ -57,6 +57,19 @@ namespace MonitorDeck.Setup
             catch { return null; }
         }
 
+        /// <summary>For a quiet update: the same folder, and the shortcut and start-up choices made last time.</summary>
+        public static InstallOptions QuietOptions()
+        {
+            bool startup = false;
+            try { using var run = Registry.CurrentUser.OpenSubKey(RunKey); startup = run?.GetValue(AppName) != null; } catch { }
+            return new InstallOptions
+            {
+                Directory = ExistingInstallDirectory() ?? DefaultDirectory,
+                DesktopShortcut = ExistingInstallDirectory() == null || File.Exists(DesktopShortcut),
+                StartWithWindows = ExistingInstallDirectory() == null || startup,
+            };
+        }
+
         public static bool HasPayload => Assembly.GetExecutingAssembly().GetManifestResourceInfo("payload.exe") != null;
 
         public static void Install(InstallOptions o, IProgress<(double Fraction, string Text)> progress)
