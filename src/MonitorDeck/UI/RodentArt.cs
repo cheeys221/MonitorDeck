@@ -135,20 +135,23 @@ namespace MonitorDeck.UI
         {
             if (k == PetKind.Chinchilla)
             {
-                // A hop: the body stretches long in the air and squashes down on landing; the bushy tail and the big
-                // ears lag behind the jump; the back feet push off and tuck, the front paws reach for the ground.
-                double air = Math.Max(0, Math.Sin(2 * Math.PI * u)), ground = Math.Max(0, -Math.Sin(2 * Math.PI * u));
-                double lag = Math.Max(0, Math.Sin(2 * Math.PI * (u - 0.12)));
-                var f = new Frame { Lift = air * 9 + low, Cx = -2, Sx = 1 + air * 0.1 - ground * 0.03, Sy = 1 - air * 0.04 - ground * 0.07 };
-                double sway = S(u) * 1.5, kick = air;
-                r.Far(Rig.Oval(f.P(-9 - kick * 5, -1 + kick * 3), 6.5, 2.4, kick * -25), PartRole.Leg);
-                r.Far(Rig.Oval(f.P(11 + kick * 4, -1 + kick * 1), 2.6, 1.9), PartRole.Leg);
-                r.Tail(new[] { f.P(-21 + wiggle, -14), f.P(-29, -20 + lag * 3), f.P(-33, -29 + sway + lag * 7), f.P(-31, -37 + sway + lag * 10) }, false, new[] { 5.0, 6.4, 6.8, 5.4 });
+                // A walk: four feet stepping in diagonal pairs — the long back feet lift and tip their toes, the little
+                // front paws patter — the haunch rocking with the back legs, the round body bobbing gently, the bushy
+                // tail held up and swaying, the head nodding along.
+                double bob = (1 - Math.Cos(4 * Math.PI * u)) * 0.7, sway = S(u) * 1.6, nod = S(2 * u + 0.3);
+                var f = new Frame { Lift = bob + low, Cx = -2, Sy = 1 - bob * 0.02 };
+                Point hindFar = Step(u, -7, 0.5, 11, 2.6), foreFar = Step(u, 12, 0.0, 9, 2.2);
+                Point hindNear = Step(u, -5, 0.0, 11, 2.6), foreNear = Step(u, 14, 0.5, 9, 2.2);
+                static double Toe(Point p) => -(p.Y + 1) * 9; // a lifted back foot tips its toe down
+                r.Far(Rig.Oval(hindFar, 6.5, 2.4, Toe(hindFar)), PartRole.Leg);
+                r.Far(Rig.Oval(foreFar, 2.6, 1.9), PartRole.Leg);
+                r.Tail(new[] { f.P(-21 + wiggle, -14), f.P(-29, -20), f.P(-33 + sway * 0.4, -29 + sway * 0.3), f.P(-31 + sway, -37 + sway * 0.4) }, false, new[] { 5.0, 6.4, 6.8, 5.4 });
                 r.Near(Rig.Tube(new[] { f.P(-17 + wiggle, -12), f.P(-5, -16), f.P(7, -14), f.P(12, -17) }, new[] { 12.5, 13.5, 11, 8 }));
-                r.Near(Rig.Oval(f.P(-11 + wiggle, -8), 8, 7), PartRole.Leg); // haunch
-                r.Near(Rig.Oval(f.P(-6 - kick * 5, -1 + kick * 3), 7, 2.5, kick * -25), PartRole.Leg);
-                r.Near(Rig.Oval(f.P(13 + kick * 4, -1 + kick * 1), 2.8, 2), PartRole.Leg);
-                RodentHeadSide(r, k, f.P(17, -23 + ground * 1.2), -4 + kick * 5, false, lag * 16);
+                double rock = (hindNear.X + 5) * 0.22;
+                r.Near(Rig.Oval(f.P(-11 + wiggle + rock, -8 + (hindNear.Y + 1) * 0.3), 8, 7), PartRole.Leg); // haunch, rocking with the back leg
+                r.Near(Rig.Oval(hindNear, 7, 2.5, Toe(hindNear)), PartRole.Leg);
+                r.Near(Rig.Oval(foreNear, 2.8, 2), PartRole.Leg);
+                RodentHeadSide(r, k, f.P(17, -23 + nod * 0.6), -3 + nod * 1.4, false, 0, S(6 * u) * 0.4);
             }
             else
             {

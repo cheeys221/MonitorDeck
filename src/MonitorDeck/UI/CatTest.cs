@@ -20,10 +20,11 @@ namespace MonitorDeck.UI
             Poses(Path.Combine(dir, "cat-poses.png"));
             Species(PetKind.Chinchilla, Path.Combine(dir, "chinchilla-poses.png"));
             Species(PetKind.Hamster, Path.Combine(dir, "hamster-poses.png"));
+            foreach (var k in new[] { PetKind.Dog, PetKind.Fox, PetKind.Bunny, PetKind.GuineaPig, PetKind.Hedgehog }) Species(k, Path.Combine(dir, k.ToString().ToLowerInvariant() + "-poses.png"));
             Skins(Path.Combine(dir, "skins.png"));
             PicturePet(dir);
             Life(dir);
-            foreach (var k in new[] { PetKind.Chinchilla, PetKind.Hamster }) Counts(dir, k);
+            foreach (var k in new[] { PetKind.Dog, PetKind.Fox, PetKind.Bunny, PetKind.Chinchilla, PetKind.Hamster, PetKind.GuineaPig, PetKind.Hedgehog }) Counts(dir, k);
         }
 
         /// <summary>One row per move for a chinchilla or a hamster, six moments across each.</summary>
@@ -64,7 +65,7 @@ namespace MonitorDeck.UI
         static void Skins(string file)
         {
             var list = new List<(PetKind Kind, PetLook Look)>();
-            foreach (var k in new[] { PetKind.Cat, PetKind.Chinchilla, PetKind.Hamster })
+            foreach (var k in new[] { PetKind.Cat, PetKind.Dog, PetKind.Fox, PetKind.Bunny, PetKind.Chinchilla, PetKind.Hamster, PetKind.GuineaPig, PetKind.Hedgehog })
                 foreach (var name in PetLook.SkinNames(k).Where(n => n != "Custom")) list.Add((k, PetLook.For(k, name, null, null, null, null, null, null)));
             list.Add((PetKind.Cat, PetLook.For(PetKind.Cat, "Custom", "#6A4FB0", "#E9DDFB", "#2E1F5C", "#F2B840", "Stripes", "#40E0C0")));
             const int cw = 260, ch = 200, cols = 4;

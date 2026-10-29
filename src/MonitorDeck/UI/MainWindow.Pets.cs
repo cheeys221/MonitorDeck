@@ -42,7 +42,7 @@ namespace MonitorDeck.UI
             PetEditor.IsEnabled = p != null;
             if (p == null) { PetPreview.Source = null; return; }
             _fillingPet = true;
-            var kind = Enum.TryParse<PetKind>(p.Species, out var k) ? k : PetKind.Cat;
+            var kind = UI.PetKinds.Parse(p.Species);
             var skins = PetLook.SkinNames(kind);
             // Swapping the list clears the picker's choice (and with it the pet's skin), so put the skin back after.
             var skin = p.Skin;
@@ -81,7 +81,7 @@ namespace MonitorDeck.UI
             if (p == null) return;
             try
             {
-                var kind = Enum.TryParse<PetKind>(p.Species, out var k) ? k : PetKind.Cat;
+                var kind = UI.PetKinds.Parse(p.Species);
                 PetPreview.Source = PetArt.Preview(kind, PetLook.For(kind, p.Skin, p.Fur, p.Belly, p.Pattern, p.Pattern2, p.Marking, p.Eyes), p.Picture);
             }
             catch (Exception ex) { Log.Error(ex, "Pet preview"); }
@@ -94,7 +94,7 @@ namespace MonitorDeck.UI
             var pets = _engine.Settings.Pro.Pet.Pets;
             if (pets.Count >= 12) { SetStatus("That's plenty of pets (12 at most)."); return; }
             var species = (sender as FrameworkElement)?.Tag as string ?? "Cat";
-            var kind = Enum.TryParse<PetKind>(species, out var k) ? k : PetKind.Cat;
+            var kind = UI.PetKinds.Parse(species);
             var pet = new PetConfig { Species = species, Voice = kind == PetKind.Picture ? "None" : species, Skin = kind == PetKind.Picture ? "Custom" : PetLook.SkinNames(kind)[0] };
             pet.Name = Names.FirstOrDefault(n => pets.All(x => x.Name != n)) ?? species;
             if (kind == PetKind.Picture)

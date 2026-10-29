@@ -564,6 +564,21 @@ namespace MonitorDeck.UI
             // Hamsters scurry, only manage little hops, and climb slowly.
             PetKind.Hamster => new PetSpec { Half = 15, Walk = 58, Carry = 85, Climb = 55, JumpUp = 70, JumpFar = 170, Reach = 18, Climbs = true, Swats = false,
                                              Paws = new(13, -10), Hug = new(11, -15), Mouth = new(20, -13) },
+            // Dogs are bigger and quicker, don't climb walls, and paw at windows; they grab the pointer in their mouth.
+            PetKind.Dog => new PetSpec { Half = 30, Walk = 88, Carry = 125, Climb = 0, JumpUp = 200, JumpFar = 360, Reach = 38, Climbs = false, Swats = true,
+                                         Paws = new(36, -30), Hug = new(20, -24), Mouth = new(50, -40) },
+            // Foxes are springy pouncers and can scramble up walls.
+            PetKind.Fox => new PetSpec { Half = 28, Walk = 82, Carry = 120, Climb = 90, JumpUp = 270, JumpFar = 440, Reach = 36, Climbs = true, Swats = true,
+                                         Paws = new(34, -30), Hug = new(18, -24), Mouth = new(48, -40) },
+            // Bunnies hop, jump well, don't climb or swat.
+            PetKind.Bunny => new PetSpec { Half = 22, Walk = 72, Carry = 100, Climb = 0, JumpUp = 260, JumpFar = 420, Reach = 28, Climbs = false, Swats = false,
+                                           Paws = new(20, -17), Hug = new(14, -20), Mouth = new(27, -22) },
+            // Guinea pigs waddle and barely jump.
+            PetKind.GuineaPig => new PetSpec { Half = 20, Walk = 52, Carry = 80, Climb = 0, JumpUp = 60, JumpFar = 140, Reach = 20, Climbs = false, Swats = false,
+                                               Paws = new(17, -10), Hug = new(13, -14), Mouth = new(25, -11) },
+            // Hedgehogs trundle slowly and stay on the ground.
+            PetKind.Hedgehog => new PetSpec { Half = 18, Walk = 45, Carry = 70, Climb = 0, JumpUp = 40, JumpFar = 110, Reach = 18, Climbs = false, Swats = false,
+                                              Paws = new(15, -8), Hug = new(11, -11), Mouth = new(22, -8) },
             // Cats (and picture pets, which act like cats).
             _ => new PetSpec { Half = 28, Walk = 75, Carry = 110, Climb = 110, JumpUp = 230, JumpFar = 380, Reach = 36, Climbs = true, Swats = true,
                                Paws = new(34, -30), Hug = new(18, -24), Mouth = new(45, -41) },

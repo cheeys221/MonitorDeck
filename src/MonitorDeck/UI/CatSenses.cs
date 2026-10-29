@@ -35,8 +35,18 @@ namespace MonitorDeck.UI
         {
             if (what == "purr-stop") { StopPurr(pet); return; }
             if (!On || voice == "None") return;
-            if (voice == "Hamster") what = what == "purr" ? null : "squeak";
-            else if (voice == "Chinchilla") what = what == "purr" ? null : "chin";
+            bool purr = what == "purr";
+            what = voice switch
+            {
+                "Hamster" => purr ? null : "squeak",
+                "Chinchilla" => purr ? null : "chin",
+                "Dog" => purr ? null : "bark",
+                "Fox" => purr ? null : "yip",
+                "Bunny" => purr ? null : "snuffle",
+                "Guinea pig" => purr ? "purr" : "wheek", // guinea pigs really do purr
+                "Hedgehog" => purr ? null : "huff",
+                _ => what,
+            };
             if (what == null) return;
             try
             {
@@ -82,7 +92,8 @@ namespace MonitorDeck.UI
             if (real.Length > 0) return real[_r.Next(real.Length)];
             int variant = what == "purr" ? 0 : _r.Next(3);
             var path = Path.Combine(Folder, $"synth-{what}-{variant}.wav");
-            if (!File.Exists(path)) File.WriteAllBytes(path, Wav(what switch { "mrrp" => Mrrp(variant), "purr" => Purr(), "squeak" => Squeak(variant), "chin" => ChinChirp(variant), _ => Meow(variant) }));
+            if (!File.Exists(path)) File.WriteAllBytes(path, Wav(what switch { "mrrp" => Mrrp(variant), "purr" => Purr(), "squeak" => Squeak(variant), "chin" => ChinChirp(variant),
+                "bark" => Bark(variant), "yip" => Yip(variant), "snuffle" => Snuffle(variant), "wheek" => Wheek(variant), "huff" => Huff(variant), _ => Meow(variant) }));
             return path;
         }
 
@@ -236,6 +247,118 @@ namespace MonitorDeck.UI
             return Normalize(output, 0.6);
         }
 
+        /// <summary>A dog's "woof": a voiced burst whose pitch drops, through an open-then-closing mouth (1–2 woofs; variant 2 a higher puppy yap).</summary>
+        static float[] Bark(int variant)
+        {
+            int woofs = variant == 1 ? 2 : 1;
+            double one = variant == 2 ? 0.13 : 0.2, gap = 0.12, dur = woofs * (one + gap);
+            double hi = variant == 2 ? 620 : 340, lo = variant == 2 ? 380 : 170;
+            int n = (int)(dur * Rate);
+            var output = new float[n];
+            var r1 = new Resonator(); var r2 = new Resonator();
+            var rnd = new Random(31 + variant);
+            double phase = 0;
+            for (int i = 0; i < n; i++)
+            {
+                double t = (double)i / Rate, cycle = one + gap;
+                double v = (t - (int)(t / cycle) * cycle) / one;
+                if (v > 1) continue;
+                double f0 = hi + (lo - hi) * Smooth(v);
+                phase += 2 * Math.PI * f0 / Rate;
+                double src = 0;
+                for (int k = 1; k <= 18; k++) src += Math.Sin(k * phase) / k;
+                src += (rnd.NextDouble() - 0.5) * (v < 0.15 ? 2.0 : 0.6); // the rough start
+                if (i % 32 == 0) { double open = Math.Sin(Math.PI * Math.Min(1, v * 1.3)); r1.Tune(500 + 600 * open, 5); r2.Tune(1300 + 900 * open, 6); }
+                double env = Math.Min(1, v * 25) * Math.Pow(1 - v, 1.4);
+                output[i] = (float)((r1.Run(src) + 0.6 * r2.Run(src)) * env);
+            }
+            return Normalize(output, 0.65);
+        }
+
+        /// <summary>A fox's yip: short, high and a bit hoarse, the pitch jumping up and falling away (2–3 in a row).</summary>
+        static float[] Yip(int variant)
+        {
+            int yips = 2 + variant % 2;
+            double one = 0.11, gap = 0.09, dur = yips * (one + gap);
+            int n = (int)(dur * Rate);
+            var output = new float[n];
+            var res = new Resonator(); res.Tune(1800 + variant * 200, 3);
+            var rnd = new Random(41 + variant);
+            double phase = 0;
+            for (int i = 0; i < n; i++)
+            {
+                double t = (double)i / Rate, cycle = one + gap;
+                double v = (t - (int)(t / cycle) * cycle) / one;
+                if (v > 1) continue;
+                double f0 = (v < 0.3 ? 800 + 700 * Smooth(v / 0.3) : 1500 - 800 * Smooth((v - 0.3) / 0.7)) + variant * 60;
+                phase += 2 * Math.PI * f0 / Rate;
+                double src = Math.Sin(phase) + 0.5 * Math.Sin(2 * phase) + 0.25 * Math.Sin(3 * phase) + (rnd.NextDouble() - 0.5) * 0.7;
+                double env = Math.Sin(Math.PI * v);
+                output[i] = (float)((0.6 * src + res.Run(src)) * env);
+            }
+            return Normalize(output, 0.55);
+        }
+
+        /// <summary>A bunny's quiet snuffles: a few soft, quick sniffs of breathy noise.</summary>
+        static float[] Snuffle(int variant)
+        {
+            int sniffs = 3 + variant;
+            double one = 0.05, gap = 0.06, dur = sniffs * (one + gap);
+            int n = (int)(dur * Rate);
+            var output = new float[n];
+            var res = new Resonator(); res.Tune(3200 + variant * 300, 1.5);
+            var rnd = new Random(51 + variant);
+            for (int i = 0; i < n; i++)
+            {
+                double t = (double)i / Rate, cycle = one + gap;
+                double v = (t - (int)(t / cycle) * cycle) / one;
+                double env = v <= 1 ? Math.Sin(Math.PI * v) : 0;
+                output[i] = (float)(res.Run(rnd.NextDouble() - 0.5) * env);
+            }
+            return Normalize(output, 0.3);
+        }
+
+        /// <summary>A guinea pig's "wheek": a loud whistle sliding up and back, repeated.</summary>
+        static float[] Wheek(int variant)
+        {
+            int calls = 2 + variant % 2;
+            double one = 0.32, gap = 0.08, dur = calls * (one + gap);
+            int n = (int)(dur * Rate);
+            var output = new float[n];
+            double phase = 0;
+            for (int i = 0; i < n; i++)
+            {
+                double t = (double)i / Rate, cycle = one + gap;
+                double v = (t - (int)(t / cycle) * cycle) / one;
+                if (v > 1) continue;
+                double f = (v < 0.75 ? 1300 + 1500 * Smooth(v / 0.75) : 2800 - 600 * Smooth((v - 0.75) / 0.25)) + variant * 90;
+                f *= 1 + 0.02 * Math.Sin(2 * Math.PI * 28 * t);
+                phase += 2 * Math.PI * f / Rate;
+                double env = Math.Min(1, v * 12) * Math.Min(1, (1 - v) * 8);
+                output[i] = (float)((Math.Sin(phase) + 0.25 * Math.Sin(2 * phase)) * env);
+            }
+            return Normalize(output, 0.5);
+        }
+
+        /// <summary>A hedgehog's huffs and snuffles: low, puffy bursts of breath.</summary>
+        static float[] Huff(int variant)
+        {
+            int puffs = 4 + variant;
+            double one = 0.07, gap = 0.05, dur = puffs * (one + gap);
+            int n = (int)(dur * Rate);
+            var output = new float[n];
+            var res = new Resonator(); res.Tune(700 + variant * 120, 2);
+            var rnd = new Random(61 + variant);
+            for (int i = 0; i < n; i++)
+            {
+                double t = (double)i / Rate, cycle = one + gap;
+                double v = (t - (int)(t / cycle) * cycle) / one;
+                double env = v <= 1 ? Math.Pow(Math.Sin(Math.PI * v), 0.7) * (1 - v * 0.4) : 0;
+                output[i] = (float)(res.Run(rnd.NextDouble() - 0.5) * env);
+            }
+            return Normalize(output, 0.45);
+        }
+
         static float[] Normalize(float[] s, double peak)
         {
             double m = s.Max(v => Math.Abs(v));
@@ -263,6 +386,7 @@ namespace MonitorDeck.UI
             Directory.CreateDirectory(dir);
             for (int v = 0; v < 3; v++) { File.WriteAllBytes(Path.Combine(dir, $"meow-{v}.wav"), Wav(Meow(v))); File.WriteAllBytes(Path.Combine(dir, $"mrrp-{v}.wav"), Wav(Mrrp(v))); }
             File.WriteAllBytes(Path.Combine(dir, "purr.wav"), Wav(Purr()));
+            for (int v = 0; v < 3; v++) foreach (var (name, make) in new (string, Func<int, float[]>)[] { ("bark", Bark), ("yip", Yip), ("snuffle", Snuffle), ("wheek", Wheek), ("huff", Huff), ("squeak", Squeak), ("chin", ChinChirp) }) File.WriteAllBytes(Path.Combine(dir, $"{name}-{v}.wav"), Wav(make(v)));
         }
 #endif
     }

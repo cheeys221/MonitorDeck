@@ -77,8 +77,8 @@ namespace MonitorDeck.UI
             double volume = s.Volume / 100.0;
             bool sounds = s.Sounds, camera = s.UseCamera;
             // A copy of what each shown pet should be (the settings object belongs to the main thread).
-            var wanted = s.Pets.Where(p => p.Show).Select(p => (p.Id, Kind: Enum.TryParse<PetKind>(p.Species, out var k) ? k : PetKind.Cat,
-                Look: PetLook.For(Enum.TryParse<PetKind>(p.Species, out var k2) ? k2 : PetKind.Cat, p.Skin, p.Fur, p.Belly, p.Pattern, p.Pattern2, p.Marking, p.Eyes),
+            var wanted = s.Pets.Where(p => p.Show).Select(p => (p.Id, Kind: PetKinds.Parse(p.Species),
+                Look: PetLook.For(PetKinds.Parse(p.Species), p.Skin, p.Fur, p.Belly, p.Pattern, p.Pattern2, p.Marking, p.Eyes),
                 p.Picture, p.Voice, Size: p.Size / 100.0, Activity: p.Activity / 100.0, p.SwatWindows, p.PlayWithPointer)).ToList();
             EnsureThread();
             _d.BeginInvoke(new Action(() =>

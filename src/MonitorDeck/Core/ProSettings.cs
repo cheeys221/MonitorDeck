@@ -141,9 +141,9 @@ namespace MonitorDeck.Core
     /// <summary>One desktop pet: what it is, what it looks like, and how it behaves.</summary>
     public sealed class PetConfig : Observable
     {
-        public static readonly string[] Kinds = { "Cat", "Chinchilla", "Hamster", "Picture" };
-        public static readonly string[] Voices = { "Cat", "Chinchilla", "Hamster", "None" };
-        public static readonly string[] Markings = { "None", "Belly", "Stripes", "Patches", "Points" };
+        public static readonly string[] Kinds = { "Cat", "Dog", "Fox", "Bunny", "Chinchilla", "Hamster", "Guinea pig", "Hedgehog", "Picture" };
+        public static readonly string[] Voices = { "Cat", "Dog", "Fox", "Bunny", "Chinchilla", "Hamster", "Guinea pig", "Hedgehog", "None" };
+        public static readonly string[] Markings = { "None", "Belly", "Stripes", "Patches", "Points", "Socks" };
 
         string _id = Guid.NewGuid().ToString("N"), _name = "Shadow", _species = "Cat", _skin = "Black", _voice = "Cat";
         string _fur = "#808080", _belly = "#E0E0E0", _pattern = "#404040", _pattern2 = "#202020", _marking = "Belly", _eyes = "#C4E23C", _picture = "";

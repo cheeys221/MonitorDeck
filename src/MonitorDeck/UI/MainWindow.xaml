@@ -1583,8 +1583,13 @@
                                         <ListBox x:Name="PetList" ItemsSource="{Binding Pro.Pet.Pets}" DisplayMemberPath="Label" MinHeight="130" MaxHeight="260" SelectionChanged="PetList_Changed"/>
                                         <WrapPanel Margin="0,8,0,0">
                                             <Button Content="+ Cat" Tag="Cat" Click="PetAdd_Click" Margin="0,0,6,6"/>
+                                            <Button Content="+ Dog" Tag="Dog" Click="PetAdd_Click" Margin="0,0,6,6"/>
+                                            <Button Content="+ Fox" Tag="Fox" Click="PetAdd_Click" Margin="0,0,6,6"/>
+                                            <Button Content="+ Bunny" Tag="Bunny" Click="PetAdd_Click" Margin="0,0,6,6"/>
                                             <Button Content="+ Chinchilla" Tag="Chinchilla" Click="PetAdd_Click" Margin="0,0,6,6"/>
                                             <Button Content="+ Hamster" Tag="Hamster" Click="PetAdd_Click" Margin="0,0,6,6"/>
+                                            <Button Content="+ Guinea pig" Tag="Guinea pig" Click="PetAdd_Click" Margin="0,0,6,6"/>
+                                            <Button Content="+ Hedgehog" Tag="Hedgehog" Click="PetAdd_Click" Margin="0,0,6,6"/>
                                             <Button Content="+ Picture pet…" Tag="Picture" Click="PetAdd_Click" Margin="0,0,6,6"/>
                                         </WrapPanel>
                                         <WrapPanel>

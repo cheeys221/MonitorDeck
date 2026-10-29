@@ -109,7 +109,7 @@ namespace MonitorDeck.UI
             }
             // A soft shadow under it when it's standing on something (wider when it squashes).
             bool grounded = c.State is not (CatBrain.Act.Jump or CatBrain.Act.Fall or CatBrain.Act.Held or CatBrain.Act.Climb);
-            double shadowW = (c.Kind == PetKind.Cat ? 30 : c.Kind == PetKind.Chinchilla ? 26 : 18) * s * sx;
+            double shadowW = c.Spec.Half * 1.05 * s * sx;
             if (grounded) dc.DrawEllipse(ShadowBrush, null, new Point(feet.X, feet.Y), shadowW, 4.5 * s);
             dc.PushTransform(new TranslateTransform(feet.X, feet.Y));
             dc.PushTransform(new ScaleTransform(c.Face * sx, sy));
@@ -273,9 +273,14 @@ namespace MonitorDeck.UI
         static FramePic Render(PetLook look, PetKind kind, Anim a, int f, double s)
         {
             double u = (double)f / Frames[a];
-            var rig = new Rig(look) { Fluff = kind switch { PetKind.Chinchilla => 2.2, PetKind.Hamster => 1.6, _ => 1.0 } };
-            if (kind == PetKind.Cat) Pose(rig, a, u);
-            else RodentPose(rig, kind, a, u);
+            var rig = new Rig(look)
+            {
+                Kind = kind,
+                Fluff = kind switch { PetKind.Chinchilla => 2.2, PetKind.Hamster => 1.6, PetKind.Fox => 1.5, PetKind.Bunny => 1.8, PetKind.GuineaPig => 1.9, PetKind.Hedgehog => 1.0, _ => 1.0 },
+            };
+            if (PetKinds.Quadruped(kind)) Pose(rig, a, u);
+            else if (kind is PetKind.Chinchilla or PetKind.Hamster) RodentPose(rig, kind, a, u);
+            else SmallPose(rig, kind, a, u);
             int W = (int)Math.Ceiling(220 * s), H = (int)Math.Ceiling(240 * s);
             var origin = new Point(W / 2.0, H - 100 * s);
             var dv = new DrawingVisual();
@@ -295,9 +300,15 @@ namespace MonitorDeck.UI
         // ---------------- the rig ----------------
 
         /// <summary>The parts of one frame, painted far to near, with a rim of light around the whole outline.</summary>
-        sealed class Rig
+        sealed partial class Rig
         {
             readonly PetLook _look;
+            /// <summary>Which animal (the dog and fox swap in their own heads and tails on the cat's body).</summary>
+            public PetKind Kind = PetKind.Cat;
+            readonly List<Geometry> _tongues = new List<Geometry>();
+            readonly List<(Point A, Point B)> _quillTips = new List<(Point, Point)>();
+            public void TongueShape(Geometry g) => _tongues.Add(g);
+            public void QuillTip(Point a, Point b) => _quillTips.Add((a, b));
             readonly List<(Geometry G, bool Far, PartRole Role)> _parts = new List<(Geometry, bool, PartRole)>();
             readonly List<(Geometry Outer, Geometry Inner)> _ears = new List<(Geometry, Geometry)>();
             readonly List<(Point A, Point B)> _whiskers = new List<(Point, Point)>();
@@ -390,6 +401,13 @@ namespace MonitorDeck.UI
                     dc.DrawGeometry(null, _look.EdgeShade, p.G);
                     dc.DrawGeometry(_look.Gloss, null, p.G);
                     dc.Pop();
+                    if (p.Role == PartRole.Spines) foreach (var q in _quillTips) dc.DrawLine(_look.QuillTip, q.A, q.B);
+                }
+                foreach (var t in _tongues)
+                {
+                    dc.DrawGeometry(_look.Tongue, null, t);
+                    var tb = t.Bounds;
+                    dc.DrawLine(new Pen(new SolidColorBrush(Color.FromArgb(120, 150, 40, 60)), 0.5), new Point(tb.Left + tb.Width / 2, tb.Top + tb.Height * 0.15), new Point(tb.Left + tb.Width / 2, tb.Top + tb.Height * 0.6));
                 }
                 dc.Pop();
                 foreach (var e in _ears)
@@ -452,8 +470,8 @@ namespace MonitorDeck.UI
                             double rnd = Hash(seed);
                             if (rnd < 0.3) continue; // gaps, so it reads as fur rather than a saw edge
                             var (role, far, bounds) = PartAt(p - n * 1.2);
-                            if (role == PartRole.Ear || bounds.IsEmpty) continue;
-                            double h = Fluff * role switch { PartRole.Tail => 1.3, PartRole.Leg => 0.45, PartRole.Muzzle => 0.6, PartRole.Head => 0.95, _ => 1.0 };
+                            if (role is PartRole.Ear or PartRole.Spines || bounds.IsEmpty) continue;
+                            double h = Fluff * role switch { PartRole.Tail => 1.3, PartRole.Leg or PartRole.Paw => 0.45, PartRole.Muzzle => 0.6, PartRole.Head => 0.95, _ => 1.0 };
                             if (n.Y > 0.7) h *= 0.75; // the underside
                             h *= 0.6 + 0.6 * Hash(seed * 31 + 7);
                             double w = spacing * (0.75 + 0.2 * rnd);
@@ -586,7 +604,7 @@ namespace MonitorDeck.UI
                 var knee = Knee(hip, hock, 11, 10, -1);
                 var g = Tube(new[] { hip, knee, hock, new Point(paw.X - 0.5, paw.Y - 2) }, new[] { 8.2 * thick, 4.4, 3.1, 2.8 });
                 var p = Oval(new Point(paw.X + 1.2, paw.Y - 2), 4.4, 2.6);
-                if (far) { Far(g, PartRole.Leg); Far(p, PartRole.Leg); } else { Near(g, PartRole.Leg); Near(p, PartRole.Leg); Toes(new Point(paw.X + 1.2, paw.Y - 2), 4.4, 2.6); }
+                if (far) { Far(g, PartRole.Leg); Far(p, PartRole.Paw); } else { Near(g, PartRole.Leg); Near(p, PartRole.Paw); Toes(new Point(paw.X + 1.2, paw.Y - 2), 4.4, 2.6); }
             }
 
             /// <summary>A front leg: shoulder, elbow bending back, and a paw.</summary>
@@ -595,12 +613,14 @@ namespace MonitorDeck.UI
                 var elbow = Knee(shoulder, new Point(paw.X, paw.Y - 2), 10, 10, bend);
                 var g = Tube(new[] { shoulder, elbow, new Point(paw.X, paw.Y - 2) }, new[] { 5.8, 3.7, 2.9 });
                 var p = Oval(new Point(paw.X + 1.2, paw.Y - 2), 4, 2.5);
-                if (far) { Far(g, PartRole.Leg); Far(p, PartRole.Leg); } else { Near(g, PartRole.Leg); Near(p, PartRole.Leg); Toes(new Point(paw.X + 1.2, paw.Y - 2), 4, 2.5); }
+                if (far) { Far(g, PartRole.Leg); Far(p, PartRole.Paw); } else { Near(g, PartRole.Leg); Near(p, PartRole.Paw); Toes(new Point(paw.X + 1.2, paw.Y - 2), 4, 2.5); }
             }
 
             public void Tail(IList<Point> pts, bool far = false, IList<double> radii = null)
             {
-                var r = radii ?? Enumerable.Range(0, pts.Count).Select(i => 4.4 - 2.2 * i / (pts.Count - 1.0)).ToList();
+                if (Kind == PetKind.Fox) { FoxTail(pts, far); return; }
+                if (Kind == PetKind.Dog) pts = DogTail(pts);
+                var r = radii ?? Enumerable.Range(0, pts.Count).Select(i => (Kind == PetKind.Dog ? 4.0 : 4.4) - (Kind == PetKind.Dog ? 2.4 : 2.2) * i / (pts.Count - 1.0)).ToList();
                 var g = Tube(pts, r, 34);
                 if (far) Far(g, PartRole.Tail); else Near(g, PartRole.Tail);
             }
@@ -608,6 +628,8 @@ namespace MonitorDeck.UI
             /// <summary>A head seen from the side (facing right): skull, cheek, muzzle, ears, nose, whiskers and one eye.</summary>
             public void HeadSide(Point c, double tilt, bool closed, double earsBack = 0)
             {
+                if (Kind == PetKind.Dog) { DogHeadSide(c, tilt, closed, earsBack); return; }
+                if (Kind == PetKind.Fox) { FoxHeadSide(c, tilt, closed, earsBack); return; }
                 var m = new RotateTransform(tilt, c.X, c.Y);
                 Point P(double x, double y) => m.Transform(new Point(c.X + x, c.Y + y));
                 // Far ear first (behind), then the head, then the near ear.
@@ -624,6 +646,8 @@ namespace MonitorDeck.UI
             /// <summary>A head turned toward the viewer: wide cheeks, both ears, both eyes, nose and whiskers.</summary>
             public void HeadFront(Point c, double tilt, bool closed, double twitch = 0)
             {
+                if (Kind == PetKind.Dog) { DogHeadFront(c, tilt, closed, twitch); return; }
+                if (Kind == PetKind.Fox) { FoxHeadFront(c, tilt, closed, twitch); return; }
                 var m = new RotateTransform(tilt, c.X, c.Y);
                 Point P(double x, double y) => m.Transform(new Point(c.X + x, c.Y + y));
                 EarShape(P(-6.4, -7), tilt - 22, 1.0, far: false);
@@ -638,11 +662,13 @@ namespace MonitorDeck.UI
                 Eyes.Add(new Eye { At = P(4.4, -1.5), Size = 3.6, Angle = tilt + 1, Closed = closed });
             }
 
-            void EarShape(Point basePt, double angle, double size, bool far, bool mirror = false)
+            void EarShape(Point basePt, double angle, double size, bool far, bool mirror = false) => EarShape(basePt, angle, size, size, far, mirror);
+
+            void EarShape(Point basePt, double angle, double size, double tall, bool far, bool mirror)
             {
                 var m = new RotateTransform(angle, basePt.X, basePt.Y);
                 double fx = mirror ? -1 : 1;
-                Point Q(double x, double y) => m.Transform(new Point(basePt.X + x * size * fx, basePt.Y + y * size));
+                Point Q(double x, double y) => m.Transform(new Point(basePt.X + x * size * fx, basePt.Y + y * tall));
                 var outer = new StreamGeometry();
                 using (var ctx = outer.Open())
                 {

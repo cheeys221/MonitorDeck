@@ -7,13 +7,21 @@ using System.Windows.Media;
 namespace MonitorDeck.UI
 {
     /// <summary>The kinds of desktop pet: three drawn ones, and any picture you give it.</summary>
-    public enum PetKind { Cat, Chinchilla, Hamster, Picture }
+    public enum PetKind { Cat, Chinchilla, Hamster, Picture, Dog, Fox, Bunny, GuineaPig, Hedgehog }
 
-    /// <summary>How a coat is marked: plain, a lighter belly, tabby stripes, patches (calico, panda), or darker "points" (Siamese).</summary>
-    public enum Marking { None, Belly, Stripes, Patches, Points }
+    /// <summary>How a coat is marked: plain, a lighter belly, tabby stripes, patches (calico, panda), darker "points" (Siamese), or dark socks and ears with a pale belly (fox).</summary>
+    public enum Marking { None, Belly, Stripes, Patches, Points, Socks }
 
-    /// <summary>Which part of the body a shape is (so a skin can color ears, legs and tail differently).</summary>
-    public enum PartRole { Body, Head, Muzzle, Ear, Leg, Tail }
+    /// <summary>Which part of the body a shape is (so a skin can color ears, legs and tail differently). Spines: a hedgehog's quills (the pattern color).</summary>
+    public enum PartRole { Body, Head, Muzzle, Ear, Leg, Tail, Spines, Paw }
+
+    public static class PetKinds
+    {
+        /// <summary>A kind from its name in settings ("Guinea pig" as well as "GuineaPig"); a cat if it isn't known.</summary>
+        public static PetKind Parse(string s) => Enum.TryParse<PetKind>((s ?? "").Replace(" ", ""), true, out var k) ? k : PetKind.Cat;
+        /// <summary>Kinds drawn on the cat's four-legged rig.</summary>
+        public static bool Quadruped(PetKind k) => k is PetKind.Cat or PetKind.Dog or PetKind.Fox;
+    }
 
     /// <summary>
     /// A pet's skin: its fur, belly, marking colors and style, eyes, inner ears and nose, turned into the brushes and
@@ -26,8 +34,9 @@ namespace MonitorDeck.UI
         public Marking Marking;
 
         public Brush Near, Far, PointsNear, PointsFar, EarBrush, NoseBrush, Iris, PatternBrush, Pattern2Brush;
-        public Brush MuzzleNear, Gloss, CastShadow, Blush, NoseShine;
-        public Pen Rim, Seam, Whisker, ClosedEye, EdgeShade, Line, EarFur, FurFlick;
+        public Brush MuzzleNear, Gloss, CastShadow, Blush, NoseShine, SpineNear, SpineFar, Tongue, SockNear, SockFar;
+        Color[] _sockStops;
+        public Pen Rim, Seam, Whisker, ClosedEye, EdgeShade, Line, EarFur, FurFlick, QuillTip;
         public bool Dark;
         Color[] _nearStops, _pointStops, _muzzleStops;
         Color _farTop, _farBottom, _pointsFarTop, _pointsFarBottom;
@@ -68,8 +77,9 @@ namespace MonitorDeck.UI
         public Color CoatAt(PartRole role, bool far, double v)
         {
             v = Math.Clamp(v, 0, 1);
-            bool points = Marking == Marking.Points && role is PartRole.Ear or PartRole.Leg or PartRole.Tail or PartRole.Muzzle;
+            bool points = UsesPoints(role);
             if (far) return points ? Mix(_pointsFarTop, _pointsFarBottom, v) : Mix(_farTop, _farBottom, v);
+            if (Marking == Marking.Socks && role == PartRole.Leg) return Along(_sockStops, v);
             if (points) return Along(_pointStops, v);
             return Along(role == PartRole.Muzzle ? _muzzleStops : _nearStops, v);
         }
@@ -77,7 +87,7 @@ namespace MonitorDeck.UI
         void Build()
         {
             double l = Luma(Fur);
-            var bottom = Marking is Marking.Belly or Marking.Patches ? Belly : Mix(Fur, Black, 0.38);
+            var bottom = Marking is Marking.Belly or Marking.Patches or Marking.Socks ? Belly : Mix(Fur, Black, 0.38);
             Dark = l < 0.33;
             _nearStops = Stops(Fur, bottom);
             Near = Coat(_nearStops);
@@ -88,7 +98,7 @@ namespace MonitorDeck.UI
             _pointsFarTop = Mix(Pattern, Black, 0.3); _pointsFarBottom = Mix(Pattern, Black, 0.55);
             PointsFar = Frozen(new LinearGradientBrush(_pointsFarTop, _pointsFarBottom, 90));
             // A paler muzzle and chin (toward the belly color, or just a touch lighter on plain coats).
-            bool bellied = Marking is Marking.Belly or Marking.Patches;
+            bool bellied = Marking is Marking.Belly or Marking.Patches or Marking.Socks;
             var muzzle = bellied ? Mix(Fur, Belly, 0.6) : Mix(Fur, White, Dark ? 0.07 : 0.12);
             _muzzleStops = Stops(muzzle, bellied ? Belly : Mix(muzzle, Black, 0.2));
             MuzzleNear = Coat(_muzzleStops);
@@ -122,17 +132,30 @@ namespace MonitorDeck.UI
             Line = Dark ? Pen(Color.FromArgb(120, 150, 156, 182), 0.6) : Pen(Color.FromArgb(190, ink.R, ink.G, ink.B), 0.6);
             EarFur = Dark ? Pen(Color.FromArgb(110, 175, 178, 195), 0.45) : Pen(Color.FromArgb(200, 255, 255, 255), 0.5);
             FurFlick = Dark ? Pen(Color.FromArgb(55, 170, 178, 210), 0.5) : Pen(Color.FromArgb(60, ink.R, ink.G, ink.B), 0.5);
+            // Hedgehog quills: the pattern color, darker at the roots, with pale tips.
+            SpineNear = Coat(Stops(Mix(Pattern, White, 0.1), Mix(Pattern, Black, 0.35)));
+            SpineFar = Frozen(new LinearGradientBrush(Mix(Pattern, Black, 0.3), Mix(Pattern, Black, 0.55), 90));
+            QuillTip = Pen(Color.FromArgb(200, Mix(Belly, White, 0.4).R, Mix(Belly, White, 0.4).G, Mix(Belly, White, 0.4).B), 0.7);
+            Tongue = Frozen(new LinearGradientBrush(Color.FromRgb(246, 128, 150), Color.FromRgb(214, 82, 108), 90));
+            // Socks: the leg starts the coat color at the hip and turns dark below the knee.
+            _sockStops = new[] { Fur, Fur, Mix(Pattern, Fur, 0.15), Pattern };
+            SockNear = Coat(_sockStops);
+            SockFar = Frozen(new LinearGradientBrush(new GradientStopCollection { new GradientStop(_farTop, 0), new GradientStop(_farTop, 0.35), new GradientStop(_pointsFarTop, 0.78), new GradientStop(_pointsFarBottom, 1) }, 90));
         }
 
-        public Brush NearFor(PartRole role) => Marking == Marking.Points && role is PartRole.Ear or PartRole.Leg or PartRole.Tail or PartRole.Muzzle ? PointsNear
+        bool UsesPoints(PartRole role) =>
+            Marking == Marking.Points ? role is PartRole.Ear or PartRole.Leg or PartRole.Paw or PartRole.Tail or PartRole.Muzzle
+            : Marking == Marking.Socks && role is PartRole.Ear or PartRole.Paw;
+
+        public Brush NearFor(PartRole role) => role == PartRole.Spines ? SpineNear : Marking == Marking.Socks && role == PartRole.Leg ? SockNear : UsesPoints(role) ? PointsNear
             : role == PartRole.Muzzle ? MuzzleNear : Near;
-        public Brush FarFor(PartRole role) => Marking == Marking.Points && role is PartRole.Ear or PartRole.Leg or PartRole.Tail or PartRole.Muzzle ? PointsFar : Far;
+        public Brush FarFor(PartRole role) => role == PartRole.Spines ? SpineFar : Marking == Marking.Socks && role == PartRole.Leg ? SockFar : UsesPoints(role) ? PointsFar : Far;
 
         /// <summary>Stripes or patches painted onto one near part (clipped to it, so they follow its shape).</summary>
         public void PaintPattern(DrawingContext dc, Geometry g, PartRole role, int index)
         {
             if (Marking is not (Marking.Stripes or Marking.Patches)) return;
-            if (role is PartRole.Ear or PartRole.Muzzle) return;
+            if (role is PartRole.Ear or PartRole.Muzzle or PartRole.Spines or PartRole.Paw) return;
             var b = g.Bounds;
             if (b.IsEmpty || b.Width < 1) return;
             dc.PushClip(g);
@@ -213,7 +236,7 @@ namespace MonitorDeck.UI
         // ---------------- the built-in skins ----------------
 
         static Color C(string hex) => (Color)ColorConverter.ConvertFromString(hex);
-        static readonly Color CatEar = C("#704654"), PinkEar = C("#D9A0A8"), PinkNose = C("#E294A2"), DarkNose = C("#603A46");
+        static readonly Color CatEar = C("#704654"), PinkEar = C("#D9A0A8"), PinkNose = C("#E294A2"), DarkNose = C("#603A46"), DogNose = C("#1E1A1C");
 
         static readonly Dictionary<PetKind, PetLook[]> Builtin = new Dictionary<PetKind, PetLook[]>
         {
@@ -241,6 +264,46 @@ namespace MonitorDeck.UI
                 new PetLook("Grey dwarf", C("#8E9096"), C("#ECEAE6"), C("#4C4E54"), C("#4C4E54"), Marking.Belly, C("#141418"), PinkEar, PinkNose),
                 new PetLook("Snow white", C("#F8F5EF"), C("#FFFFFF"), C("#E2DED6"), C("#E2DED6"), Marking.None, C("#A0283A"), PinkEar, PinkNose),
             },
+            [PetKind.Dog] = new[]
+            {
+                new PetLook("Golden", C("#D9A456"), C("#F3DDB0"), C("#B07A36"), C("#B07A36"), Marking.Belly, C("#6B3E1E"), C("#C98C70"), DogNose),
+                new PetLook("Black lab", C("#26242C"), C("#26242C"), C("#000000"), C("#000000"), Marking.None, C("#7A4A22"), C("#5A3A40"), C("#121214")),
+                new PetLook("Chocolate", C("#6E4430"), C("#8A5A40"), C("#4A2C1E"), C("#4A2C1E"), Marking.None, C("#B0802E"), C("#8A5A50"), C("#3E2620")),
+                new PetLook("Dalmatian", C("#F7F6F2"), C("#FFFFFF"), C("#1E1E22"), C("#1E1E22"), Marking.Patches, C("#4A2E1E"), PinkEar, DogNose),
+                new PetLook("Husky", C("#6E747E"), C("#F2F2F4"), C("#3E424A"), C("#3E424A"), Marking.Belly, C("#6CB2F2"), C("#C9A0A6"), DogNose),
+                new PetLook("Beagle", C("#F6F2EA"), C("#FFFFFF"), C("#B8702E"), C("#2A2220"), Marking.Patches, C("#4A2E1E"), C("#C98C70"), DogNose),
+            },
+            [PetKind.Fox] = new[]
+            {
+                new PetLook("Red fox", C("#D8662A"), C("#F6F0E8"), C("#2A1E1A"), C("#2A1E1A"), Marking.Socks, C("#E0A030"), C("#F0E4D8"), DogNose),
+                new PetLook("Arctic", C("#F2F2F4"), C("#FFFFFF"), C("#D8D8DE"), C("#D8D8DE"), Marking.None, C("#8A5A2A"), C("#E8D0D4"), DogNose),
+                new PetLook("Silver", C("#3A3A42"), C("#CFCFD6"), C("#18181C"), C("#18181C"), Marking.Socks, C("#E0A030"), C("#8A8A94"), DogNose),
+                new PetLook("Fennec", C("#E8CFA0"), C("#FBF4E6"), C("#C9A774"), C("#C9A774"), Marking.Belly, C("#3A2A1E"), C("#F2C9B8"), DogNose),
+            },
+            [PetKind.Bunny] = new[]
+            {
+                new PetLook("Brown", C("#8C6A4C"), C("#F2E6D6"), C("#6A4E36"), C("#6A4E36"), Marking.Belly, C("#2A1E18"), C("#E8B0B0"), C("#D08A98")),
+                new PetLook("White", C("#F6F4F0"), C("#FFFFFF"), C("#E2DED6"), C("#E2DED6"), Marking.None, C("#C0283A"), PinkEar, PinkNose),
+                new PetLook("Grey", C("#8E8E96"), C("#E6E6EA"), C("#5E5E66"), C("#5E5E66"), Marking.Belly, C("#1C1C22"), PinkEar, C("#C88A94")),
+                new PetLook("Dutch", C("#F7F6F2"), C("#FFFFFF"), C("#2A2828"), C("#2A2828"), Marking.Patches, C("#1C1C22"), PinkEar, PinkNose),
+                new PetLook("Black", C("#2A2A30"), C("#3A3A42"), C("#141418"), C("#141418"), Marking.None, C("#4A3020"), C("#8A6670"), C("#8A6670")),
+            },
+            [PetKind.GuineaPig] = new[]
+            {
+                new PetLook("Tricolor", C("#F6F2EA"), C("#FFFFFF"), C("#D8843A"), C("#2A2220"), Marking.Patches, C("#141418"), PinkEar, PinkNose),
+                new PetLook("Ginger", C("#D48A44"), C("#F0D6B0"), C("#A8642A"), C("#A8642A"), Marking.Belly, C("#141418"), PinkEar, PinkNose),
+                new PetLook("Cream", C("#EFDDB8"), C("#FAF0DE"), C("#D6C094"), C("#D6C094"), Marking.None, C("#8C2A32"), PinkEar, PinkNose),
+                new PetLook("Black and white", C("#F7F6F2"), C("#FFFFFF"), C("#24242A"), C("#24242A"), Marking.Patches, C("#141418"), PinkEar, PinkNose),
+                new PetLook("Chocolate", C("#6A4432"), C("#8A5E48"), C("#4A2C20"), C("#4A2C20"), Marking.None, C("#141418"), C("#B08080"), C("#8A5A5A")),
+            },
+            [PetKind.Hedgehog] = new[]
+            {
+                // For hedgehogs the fur is the face and belly, the pattern the quills, and the belly color their tips.
+                new PetLook("Classic", C("#E8D6B8"), C("#F6EEDF"), C("#5E4A3A"), C("#5E4A3A"), Marking.None, C("#141418"), PinkEar, C("#2A2224")),
+                new PetLook("Snowflake", C("#F6F2EA"), C("#FFFFFF"), C("#B8B2AA"), C("#B8B2AA"), Marking.None, C("#141418"), PinkEar, C("#3A3234")),
+                new PetLook("Cinnamon", C("#EBD2B4"), C("#FBF0E0"), C("#A06A42"), C("#A06A42"), Marking.None, C("#7A2830"), PinkEar, C("#8A5A5A")),
+                new PetLook("Chocolate", C("#D9C2A2"), C("#E8DCC8"), C("#3E2E26"), C("#3E2E26"), Marking.None, C("#141418"), PinkEar, C("#2A2224")),
+            },
         };
 
         public static IReadOnlyList<string> SkinNames(PetKind kind) =>
@@ -260,10 +323,11 @@ namespace MonitorDeck.UI
             Color Parse(string s, Color fallback) { try { return string.IsNullOrWhiteSpace(s) ? fallback : (Color)ColorConverter.ConvertFromString(s); } catch { return fallback; } }
             var d = Default(kind);
             var f = Parse(fur, d.Fur);
-            bool rodent = kind != PetKind.Cat;
+            bool rodent = !PetKinds.Quadruped(kind);
+            var nose = kind is PetKind.Dog or PetKind.Fox or PetKind.Hedgehog ? DogNose : Luma(f) < 0.3 ? DarkNose : PinkNose;
             return new PetLook("Custom", f, Parse(belly, d.Belly), Parse(pattern, d.Pattern), Parse(pattern2, Parse(pattern, d.Pattern2)),
                 Enum.TryParse<Marking>(marking, out var m) ? m : Marking.None, Parse(eye, d.Eye),
-                Luma(f) < 0.3 && !rodent ? CatEar : PinkEar, Luma(f) < 0.3 ? DarkNose : PinkNose);
+                Luma(f) < 0.3 && !rodent ? CatEar : PinkEar, nose);
         }
     }
 }
