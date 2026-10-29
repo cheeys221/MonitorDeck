@@ -111,8 +111,8 @@ namespace MonitorDeck.Core
             Events.MinimizeStart += h => Safe(() => MinimizeFx.OnMinimizeStart(h));
             Events.MinimizeChanged += h => Safe(() => { TitleBar.OnForeground(Win32.GetForegroundWindow()); Taskbars.RequestRefresh(); });
             Events.Shown += h => Safe(() => { Taskbars.OnWindowShown(h); Memory.OnShown(h); Rules.OnShown(h); Focus.Block(h); Triggers.OnShown(h); Taskbars.RequestRefresh(); });
-            Events.Hidden += h => Safe(() => Taskbars.RequestRefresh());
-            Events.Destroyed += h => Safe(() => { MinimizeFx.Forget(h); Memory.OnDestroyed(h); Rules.OnDestroyed(h); Tabs.OnDestroyed(h); Triggers.OnDestroyed(h); Taskbars.RequestRefresh(); });
+            Events.Hidden += h => Safe(() => { MinimizeFx.OnWindowGone(h); Taskbars.RequestRefresh(); });
+            Events.Destroyed += h => Safe(() => { MinimizeFx.OnWindowGone(h); MinimizeFx.Forget(h); Memory.OnDestroyed(h); Rules.OnDestroyed(h); Tabs.OnDestroyed(h); Triggers.OnDestroyed(h); Taskbars.RequestRefresh(); });
             Events.NameChanged += h => Safe(() => Taskbars.RequestRefresh());
             Events.LocationChanged += h => Safe(() => { TitleBar.OnLocationChanged(h); Fader.OnLocationChanged(h); Border.OnLocationChanged(h); Tabs.OnLocationChanged(h); });
 

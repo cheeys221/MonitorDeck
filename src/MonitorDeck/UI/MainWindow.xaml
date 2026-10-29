@@ -1340,6 +1340,23 @@
 
                         <Border Style="{StaticResource Card}">
                             <StackPanel>
+                                <TextBlock Text="Close effect" Style="{StaticResource H2}"/>
+                                <TextBlock Style="{StaticResource Sub}" Text="What a window does when you close it: explode, burn away, shatter like glass, turn to dust, switch off like an old TV, get pulled into a black hole or melt. Works when you click a window's X, press Alt+F4 (or Ctrl+W / Ctrl+Q), or close it from MonitorDeck's taskbar."/>
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="Effect" VerticalAlignment="Center" Width="100"/>
+                                    <ComboBox x:Name="CloseStylePicker" Width="180" SelectedItem="{Binding Pro.Windows.CloseEffect}" ItemsSource="{Binding CloseStyles, RelativeSource={RelativeSource AncestorType=Window}}"/>
+                                    <Button Content="Try it" Margin="12,0,0,0" Padding="14,4" Click="TryCloseEffect_Click"/>
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                    <TextBlock Text="Speed" VerticalAlignment="Center" Width="100"/>
+                                    <Slider x:Name="CloseSpeedSlider" Width="220" Minimum="50" Maximum="200" IsSnapToTickEnabled="True" TickFrequency="10" Value="{Binding Pro.Windows.CloseSpeed}" VerticalAlignment="Center"/>
+                                    <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" Text="{Binding Value, ElementName=CloseSpeedSlider, StringFormat={}{0:0}%}"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
                                 <TextBlock Text="Jiggly windows" Style="{StaticResource H2}"/>
                                 <TextBlock Style="{StaticResource Sub}" Text="Windows wobble like jelly while you drag them: the spot you grab follows the mouse and the rest catches up with a springy wiggle. Snapping still works. Some modern apps and apps running as administrator just drag normally."/>
                                 <CheckBox Content="Jiggle windows when I drag them" IsChecked="{Binding Pro.Windows.WobblyWindows}"/>

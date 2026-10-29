@@ -69,6 +69,7 @@ namespace MonitorDeck.UI
             SetWindowsAnimation(!IsOn);
             if (!IsOn) lock (_lock) _snapshots.Clear();
             ConfigureWobbly(s);
+            ConfigureClose(s);
         }
 
         /// <summary>
@@ -326,7 +327,8 @@ namespace MonitorDeck.UI
                 }
                 catch (Exception ex) { Log.Error(ex, "Animation frame"); Finish(a); }
             }
-            if (_anims.Count == 0) _overlay.Animating(false, OnRendering);
+            CloseFrames();
+            if (_anims.Count == 0 && _closes.Count == 0) _overlay.Animating(false, OnRendering);
         }
 
         void Frame(Anim a)
@@ -568,6 +570,7 @@ namespace MonitorDeck.UI
                 _fx?.InvokeShutdown();
             }
             catch { }
+            StopInputWatch();
             ShowAllHiddenWindows(); // a window being dragged must never stay invisible
             SetWindowsAnimation(true);
         }
@@ -638,6 +641,8 @@ namespace MonitorDeck.UI
         {
             public IntPtr Hwnd { get; private set; }
             public Point Origin { get; private set; }
+            /// <summary>Flat things drawn over the 3D pictures (close effects), in screen pixels.</summary>
+            public Canvas Layer { get; } = new Canvas { IsHitTestVisible = false, ClipToBounds = false };
             readonly Viewport3D _view = new Viewport3D { ClipToBounds = false, IsHitTestVisible = false };
             readonly OrthographicCamera _camera = new OrthographicCamera { LookDirection = new Vector3D(0, 0, -1), UpDirection = new Vector3D(0, 1, 0), NearPlaneDistance = 0.1, FarPlaneDistance = 1000 };
             bool _hooked;
@@ -662,7 +667,10 @@ namespace MonitorDeck.UI
                 _view.Camera = _camera;
                 _view.Children.Add(new ModelVisual3D { Content = new AmbientLight(Colors.White) });
                 RenderOptions.SetEdgeMode(_view, EdgeMode.Unspecified);
-                Content = _view;
+                var root = new Grid();
+                root.Children.Add(_view);
+                root.Children.Add(Layer);
+                Content = root;
             }
 
             public void Create()
@@ -697,6 +705,8 @@ namespace MonitorDeck.UI
                     Win32.SetWindowPos(Hwnd, Win32.HWND_TOPMOST, r.Left, r.Top, r.Width, r.Height, Win32.SWP_NOACTIVATE | Win32.SWP_SHOWWINDOW);
                     _camera.Width = r.Width;
                     _camera.Position = new Point3D(r.Width / 2.0, -r.Height / 2.0, 10);
+                    var dpi = VisualTreeHelper.GetDpi(this);
+                    Layer.RenderTransform = new ScaleTransform(1 / dpi.DpiScaleX, 1 / dpi.DpiScaleY);
                     UpdateLayout();
                 }
                 ApplyHoles();
@@ -755,6 +765,7 @@ namespace MonitorDeck.UI
             public void HideNow()
             {
                 ClearMeshes();
+                Layer.Children.Clear();
                 Win32.ShowWindow(Hwnd, 0);
             }
 

@@ -84,7 +84,12 @@ namespace MonitorDeck.Core
 
         public static void ToggleMaximize(IntPtr h) => Win32.ShowWindow(h, Win32.IsZoomed(h) ? Win32.SW_RESTORE : Win32.SW_MAXIMIZE);
         public static void Minimize(IntPtr h) => Win32.ShowWindow(h, Win32.SW_MINIMIZE);
-        public static void Close(IntPtr h) => Win32.PostMessage(h, Win32.WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+        public static void Close(IntPtr h)
+        {
+            var fx = App.CurrentEngine?.MinimizeFx;
+            if (fx != null && fx.CloseOn) fx.CloseWindow(h); // takes its picture first, for the close effect
+            else Win32.PostMessage(h, Win32.WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+        }
 
         public static void ToggleTopmost(IntPtr h)
         {

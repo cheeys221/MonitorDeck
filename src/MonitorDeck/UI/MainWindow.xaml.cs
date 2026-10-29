@@ -72,6 +72,9 @@ namespace MonitorDeck.UI
         public string[] ClockChoices => Units.ClockChoices;
         public string[] PriorityChoices => StartupManager.Priorities;
         public string[] MinimizeStyles => MinimizeEffects.Styles;
+        public string[] CloseStyles => MinimizeEffects.CloseStyles;
+
+        void TryCloseEffect_Click(object sender, RoutedEventArgs e) => App.CurrentEngine?.MinimizeFx?.PreviewClose(this);
         public string[] WindowsOnChoices => TaskbarSettings.WindowsOnChoices;
         public IReadOnlyList<TimeZoneInfo> TimeZones { get; } = TimeZoneInfo.GetSystemTimeZones();
 

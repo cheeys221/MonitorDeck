@@ -66,6 +66,10 @@ namespace MonitorDeck.Core
         public string MinimizeEffect { get; set; } = "Off";
         /// <summary>Animation speed in percent (50 = half as fast, 200 = twice as fast).</summary>
         public int MinimizeSpeed { get; set; } = 100;
+        /// <summary>Effect when a window is closed (see <see cref="UI.MinimizeEffects.CloseStyles"/>).</summary>
+        public string CloseEffect { get; set; } = "Off";
+        /// <summary>Close effect speed in percent.</summary>
+        public int CloseSpeed { get; set; } = 100;
         /// <summary>Windows jiggle like jelly while you drag them.</summary>
         public bool WobblyWindows { get; set; }
         /// <summary>How much they jiggle, 0 (firm) to 100 (very).</summary>
