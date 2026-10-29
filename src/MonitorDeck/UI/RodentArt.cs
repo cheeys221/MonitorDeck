@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -339,10 +340,13 @@ namespace MonitorDeck.UI
                 try
                 {
                     if (!File.Exists(path)) return null;
+                    // Big pictures are read small; small ones (pixel art) are kept as they are, not blown up and blurred.
+                    int height;
+                    using (var s = File.OpenRead(path)) height = BitmapDecoder.Create(s, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None).Frames[0].PixelHeight;
                     var bmp = new BitmapImage();
                     bmp.BeginInit();
                     bmp.CacheOption = BitmapCacheOption.OnLoad;
-                    bmp.DecodePixelHeight = 256;
+                    if (height > 256) bmp.DecodePixelHeight = 256;
                     bmp.UriSource = new Uri(path);
                     bmp.EndInit();
                     bmp.Freeze();
@@ -353,6 +357,62 @@ namespace MonitorDeck.UI
                 return pic;
             }
         }
+
+        static readonly Dictionary<string, Dictionary<string, BitmapSource[]>> Animations = new Dictionary<string, Dictionary<string, BitmapSource[]>>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// Animation frames for a picture pet, if it has any: pictures next to it named "{name}-{move}-{n}.png" (moves:
+        /// walk, idle, sit, sleep, jump, held), all the same size with the feet at the bottom. Null if there are none.
+        /// </summary>
+        public static Dictionary<string, BitmapSource[]> LoadFrames(string path)
+        {
+            if (string.IsNullOrEmpty(path)) return null;
+            lock (Animations)
+            {
+                if (Animations.TryGetValue(path, out var found)) return found;
+                Dictionary<string, BitmapSource[]> result = null;
+                try
+                {
+                    var dir = Path.GetDirectoryName(path);
+                    var stem = Path.GetFileNameWithoutExtension(path);
+                    if (Directory.Exists(dir))
+                    {
+                        var moves = new Dictionary<string, List<(int N, string File)>>(StringComparer.OrdinalIgnoreCase);
+                        foreach (var f in Directory.GetFiles(dir, stem + "-*-*.png"))
+                        {
+                            var parts = Path.GetFileNameWithoutExtension(f).Substring(stem.Length + 1).Split('-');
+                            if (parts.Length != 2 || !int.TryParse(parts[1], out int n)) continue;
+                            if (!moves.TryGetValue(parts[0], out var list)) moves[parts[0]] = list = new List<(int, string)>();
+                            list.Add((n, f));
+                        }
+                        foreach (var m in moves)
+                        {
+                            var frames = m.Value.OrderBy(x => x.N).Select(x => LoadPicture(x.File)).Where(b => b != null).ToArray();
+                            if (frames.Length == 0) continue;
+                            result ??= new Dictionary<string, BitmapSource[]>(StringComparer.OrdinalIgnoreCase);
+                            result[m.Key] = frames;
+                        }
+                    }
+                }
+                catch { result = null; }
+                Animations[path] = result;
+                return result;
+            }
+        }
+
+        /// <summary>Which frames a picture pet shows for what it's doing (first one it has wins), and how fast they play.</summary>
+        static (string[] Moves, double Fps) FramesFor(CatBrain.Act a) => a switch
+        {
+            CatBrain.Act.Walk => (new[] { "walk" }, 11),
+            CatBrain.Act.Carry => (new[] { "walk" }, 15),
+            CatBrain.Act.Climb => (new[] { "walk" }, 9),
+            CatBrain.Act.Sleep => (new[] { "sleep", "sit", "idle" }, 1.6),
+            CatBrain.Act.Jump or CatBrain.Act.Fall => (new[] { "jump", "idle" }, 6),
+            CatBrain.Act.Held => (new[] { "held", "idle" }, 5),
+            CatBrain.Act.Sit or CatBrain.Act.Groom or CatBrain.Act.Purr or CatBrain.Act.Swat => (new[] { "sit", "idle" }, a == CatBrain.Act.Purr ? 7 : 4),
+            CatBrain.Act.Kick => (new[] { "idle", "sit" }, 12),
+            _ => (new[] { "idle", "sit" }, 5),
+        };
 
         static readonly Brush Placeholder = Frozen(new SolidColorBrush(Color.FromRgb(120, 130, 150)));
 
@@ -374,12 +434,30 @@ namespace MonitorDeck.UI
         /// <summary>
         /// A picture pet: your image, brought to life by squash, stretch, bounce and tilt — it bobs as it walks,
         /// breathes when it sits, squashes down to sleep, stretches as it leaps, turns to climb, dangles when held.
-        /// (Pictures are taken to face right; they flip when it turns round.)
+        /// (Pictures are taken to face right; they flip when it turns round.) If it has animation frames (see
+        /// LoadFrames), it plays those for each move instead.
         /// </summary>
         static void DrawPicture(DrawingContext dc, CatBrain c, Point feet)
         {
             double s = c.Scale, t = c.Clock;
             var img = LoadPicture(c.Picture);
+            // An animated picture pet: the frames for what it's doing.
+            bool animated = false;
+            var anim = LoadFrames(c.Picture);
+            if (anim != null)
+            {
+                var (moves, fps) = FramesFor(c.State);
+                foreach (var m in moves)
+                    if (anim.TryGetValue(m, out var frames))
+                    {
+                        int i = c.State is CatBrain.Act.Jump or CatBrain.Act.Fall
+                            ? Math.Clamp((int)((c.Vy + 700) / 1400 * frames.Length), 0, frames.Length - 1) // rising … falling
+                            : (int)(t * fps) % frames.Length;
+                        img = frames[i];
+                        animated = true;
+                        break;
+                    }
+            }
             double h = 64 * s, w = img == null ? h : h * img.PixelWidth / Math.Max(1, img.PixelHeight);
             if (w > 110 * s) { h *= 110 * s / w; w = 110 * s; }
             double sx = 1, sy = 1, rot = 0, dy = 0;
@@ -398,6 +476,13 @@ namespace MonitorDeck.UI
                 case CatBrain.Act.Kick: rot = Math.Sin(c.T * 34) * 12; break;
                 case CatBrain.Act.Purr: sy = 1 + Math.Abs(Math.Sin(t * 6)) * 0.05; break;
                 default: sy = 1 + Math.Sin(t * 2) * 0.02; break;
+            }
+            if (animated)
+            {
+                // The frames do the moving; keep only a little bounce and the squash and stretch.
+                if (c.State is CatBrain.Act.Walk or CatBrain.Act.Carry) { dy *= 0.25; rot = 0; }
+                if (c.State is CatBrain.Act.Sleep or CatBrain.Act.Kick) { sx = 1; sy = 1; rot = 0; }
+                if (c.State == CatBrain.Act.Held) rot *= 0.5;
             }
             bool grounded = c.State is not (CatBrain.Act.Jump or CatBrain.Act.Fall or CatBrain.Act.Held or CatBrain.Act.Climb);
             if (grounded) dc.DrawEllipse(ShadowBrush, null, feet, w * 0.45, 4.5 * s);
