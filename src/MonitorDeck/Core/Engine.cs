@@ -46,6 +46,7 @@ namespace MonitorDeck.Core
         public NightLight NightLight { get; } = new NightLight();
         public UI.CursorEffects Cursor { get; } = new UI.CursorEffects();
         public UI.Weather Weather { get; } = new UI.Weather();
+        public UI.DesktopPet Pet { get; } = new UI.DesktopPet();
         public FocusMode Focus { get; }
         public SettingsSync Sync { get; }
         UI.DockBar _dock;
@@ -205,6 +206,7 @@ namespace MonitorDeck.Core
             ("nightLight", Settings.Pro.NightLight, () => NightLight.Configure(Settings.Pro.NightLight)),
             ("cursor", Settings.Pro.Cursor, () => Cursor.Configure(Settings.Pro.Cursor)),
             ("weather", Settings.Pro.Weather, () => Weather.Configure(Settings.Pro.Weather)),
+            ("pet", Settings.Pro.Pet, () => Pet.Configure(Settings.Pro.Pet)),
             ("dock", Settings.Pro.Dock, ConfigureDock),
             ("scripts", Settings.Pro.Scripts, () => Scripts.Settings = Settings.Pro.Scripts),
         };
@@ -322,6 +324,7 @@ namespace MonitorDeck.Core
             Safe(() => NightLight.Configure(p.NightLight));
             Safe(() => Cursor.Configure(p.Cursor));
             Safe(() => Weather.Configure(p.Weather));
+            Safe(() => Pet.Configure(p.Pet));
             Safe(ConfigureDock);
             if (Events != null) UpdateLocationTracking();
         }
@@ -478,6 +481,7 @@ namespace MonitorDeck.Core
             Safe(() => NightLight.Dispose()); // put normal screen colors back
             Safe(() => Cursor.Dispose());
             Safe(() => Weather.Dispose());
+            Safe(() => Pet.Dispose());
             Safe(() => Keyboard.Dispose());
             Safe(() => Clipboard.Dispose());
             Safe(() => Tabs.Dispose());

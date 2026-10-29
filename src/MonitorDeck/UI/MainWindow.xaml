@@ -1569,6 +1569,25 @@
 
                         <Border Style="{StaticResource Card}">
                             <StackPanel>
+                                <TextBlock Text="Desktop pet" Style="{StaticResource H2}"/>
+                                <TextBlock Style="{StaticResource Sub}" Text="A little black cat that lives on your desktop. It walks along the taskbar and the tops of windows, sits, grooms, stretches and curls up for naps; it jumps from window to window, climbs up the sides of tall ones, and now and then walks up to a window and smacks it, nudging it over a little. Its eyes follow your pointer. Click it to pet it, or pick it up and throw it — it lands on its feet."/>
+                                <CheckBox Content="Show the cat" IsChecked="{Binding Pro.Pet.Enabled}"/>
+                                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                    <TextBlock Text="Size" VerticalAlignment="Center" Width="80"/>
+                                    <Slider x:Name="PetSizeSlider" Width="220" Minimum="50" Maximum="250" IsSnapToTickEnabled="True" TickFrequency="10" Value="{Binding Pro.Pet.Size}" VerticalAlignment="Center"/>
+                                    <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" Text="{Binding Value, ElementName=PetSizeSlider, StringFormat={}{0:0}%}"/>
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                    <TextBlock Text="Energy" VerticalAlignment="Center" Width="80"/>
+                                    <Slider x:Name="PetActivitySlider" Width="220" Minimum="0" Maximum="100" IsSnapToTickEnabled="True" TickFrequency="5" Value="{Binding Pro.Pet.Activity}" VerticalAlignment="Center"/>
+                                    <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" Text="{Binding Value, ElementName=PetActivitySlider, StringFormat={}{0:0}%}"/>
+                                </StackPanel>
+                                <CheckBox Content="Let it swat windows (nudges them a few pixels)" IsChecked="{Binding Pro.Pet.SwatWindows}" Margin="0,8,0,0"/>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
                                 <TextBlock Text="Power plans" Style="{StaticResource H2}"/>
                                 <CheckBox Content="Change the power plan when the laptop goes on or off battery" IsChecked="{Binding Pro.Power.AutoSwitch}"/>
                                 <WrapPanel Margin="0,8,0,0">

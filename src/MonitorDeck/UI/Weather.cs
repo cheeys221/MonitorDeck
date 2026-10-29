@@ -146,11 +146,36 @@ namespace MonitorDeck.UI
             var mons = Monitors.GetAll();
             if (mons.Count != _skies.Count || mons.Any(m => !_skies.Any(s => s.Area.SameAs(m.Bounds)))) { BuildSkies(); return; }
 
-            // Windows, top first, and the taskbars (MonitorDeck's and Windows' own, if showing).
+            var (wins, bars) = ScanWindows();
+
+            // Hide on a screen where a full-screen app is in front (a game or a video).
+            var fgFrame = FullScreenFrame();
+            foreach (var s in _skies)
+            {
+                bool full = fgFrame.Width > 0 && fgFrame.Left <= s.Area.Left && fgFrame.Top <= s.Area.Top && fgFrame.Right >= s.Area.Right && fgFrame.Bottom >= s.Area.Bottom;
+                s.Show(!full);
+                if (!_inFront) s.KeepAtBottom();
+                else if (_zTick % 30 == 0) s.KeepOnTop(); // about once a second: stay above widgets and windows that are pinned on top
+            }
+
+            // Desktop icons come from a slower lookup, refreshed in the background.
+            if ((DateTime.UtcNow - _iconsAt).TotalSeconds > 4 && Interlocked.Exchange(ref _iconsBusy, 1) == 0)
+            {
+                _iconsAt = DateTime.UtcNow;
+                Task.Run(() => { try { _icons = ReadIcons(); } catch { } finally { _iconsBusy = 0; } });
+            }
+            _sim.SetSurfaces(BuildSurfaces(wins, bars, _icons, mons.Select(m => (m.Bounds, m.WorkArea)).ToList()));
+        }
+
+        /// <summary>
+        /// Visible windows, top first ("w:" + handle), and the taskbars ("bar:" + handle): MonitorDeck's and Windows' own.
+        /// MonitorDeck's widgets, dock and settings window count as windows; its overlays (weather, pet, effects) don't.
+        /// </summary>
+        public static (List<(string Key, RECT R)> Wins, List<(string Key, RECT R)> Bars) ScanWindows()
+        {
             var wins = new List<(string Key, RECT R)>();
             var bars = new List<(string Key, RECT R)>();
             uint own = (uint)Environment.ProcessId;
-            var fg = Win32.GetForegroundWindow();
             Win32.EnumWindows((h, l) =>
             {
                 if (!Win32.IsWindowVisible(h) || Win32.IsIconic(h)) return true;
@@ -158,7 +183,6 @@ namespace MonitorDeck.UI
                 {
                     var title = WindowUtil.GetTitle(h);
                     if (title == "MonitorDeck taskbar") { Win32.GetWindowRect(h, out var br); if (br.Width > 0) bars.Add(("bar:" + h, br)); }
-                    // Widgets, the dock and MonitorDeck's own windows (settings) catch the weather like any window.
                     else if (title == "MonitorDeck widget" || title == "MonitorDeck dock" || WindowUtil.IsAppWindow(h))
                     {
                         var r = WindowUtil.GetFrame(h);
@@ -175,24 +199,14 @@ namespace MonitorDeck.UI
                 if (WindowUtil.IsAppWindow(h)) { var r = WindowUtil.GetFrame(h); if (r.Width > 30 && r.Height > 30) wins.Add(("w:" + h, r)); }
                 return true;
             }, IntPtr.Zero);
+            return (wins, bars);
+        }
 
-            // Hide on a screen where a full-screen app is in front (a game or a video).
-            var fgFrame = fg != IntPtr.Zero && WindowUtil.IsAppWindow(fg) ? WindowUtil.GetFrame(fg) : default;
-            foreach (var s in _skies)
-            {
-                bool full = fgFrame.Width > 0 && fgFrame.Left <= s.Area.Left && fgFrame.Top <= s.Area.Top && fgFrame.Right >= s.Area.Right && fgFrame.Bottom >= s.Area.Bottom;
-                s.Show(!full);
-                if (!_inFront) s.KeepAtBottom();
-                else if (_zTick % 30 == 0) s.KeepOnTop(); // about once a second: stay above widgets and windows that are pinned on top
-            }
-
-            // Desktop icons come from a slower lookup, refreshed in the background.
-            if ((DateTime.UtcNow - _iconsAt).TotalSeconds > 4 && Interlocked.Exchange(ref _iconsBusy, 1) == 0)
-            {
-                _iconsAt = DateTime.UtcNow;
-                Task.Run(() => { try { _icons = ReadIcons(); } catch { } finally { _iconsBusy = 0; } });
-            }
-            _sim.SetSurfaces(BuildSurfaces(wins, bars, _icons, mons.Select(m => (m.Bounds, m.WorkArea)).ToList()));
+        /// <summary>The frame of the window in front if it's an app (else empty); covering a whole screen means full screen.</summary>
+        public static RECT FullScreenFrame()
+        {
+            var fg = Win32.GetForegroundWindow();
+            return fg != IntPtr.Zero && WindowUtil.IsAppWindow(fg) ? WindowUtil.GetFrame(fg) : default;
         }
 
         /// <summary>

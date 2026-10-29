@@ -117,6 +117,18 @@ namespace MonitorDeck.Core
         public Dictionary<string, int> MonitorWarmth { get; set; } = new Dictionary<string, int>();
     }
 
+    /// <summary>A little black cat that lives on the desktop: walks, naps, climbs and jumps between windows, swats them.</summary>
+    public sealed class PetSettings
+    {
+        public bool Enabled { get; set; }
+        /// <summary>Size in percent (100 = normal).</summary>
+        public int Size { get; set; } = 100;
+        /// <summary>0 = mostly naps, 100 = always up to something.</summary>
+        public int Activity { get; set; } = 50;
+        /// <summary>Lets the cat smack windows and nudge them a little.</summary>
+        public bool SwatWindows { get; set; } = true;
+    }
+
     /// <summary>Rain, snow or falling leaves drawn over the desktop, landing on windows, the taskbar and icons.</summary>
     public sealed class WeatherSettings
     {
@@ -250,6 +262,7 @@ namespace MonitorDeck.Core
         public NightLightSettings NightLight { get; set; } = new NightLightSettings();
         public CursorSettings Cursor { get; set; } = new CursorSettings();
         public WeatherSettings Weather { get; set; } = new WeatherSettings();
+        public PetSettings Pet { get; set; } = new PetSettings();
         public ClipboardSettings Clipboard { get; set; } = new ClipboardSettings();
         public ExpanderSettings Expander { get; set; } = new ExpanderSettings();
         public RemapSettings Remap { get; set; } = new RemapSettings();
@@ -272,6 +285,9 @@ namespace MonitorDeck.Core
             NightLight.MonitorWarmth ??= new Dictionary<string, int>();
             Cursor ??= new CursorSettings();
             Weather ??= new WeatherSettings();
+            Pet ??= new PetSettings();
+            Pet.Size = Math.Clamp(Pet.Size, 50, 250);
+            Pet.Activity = Math.Clamp(Pet.Activity, 0, 100);
             if (Array.IndexOf(WeatherSettings.Modes, Weather.Mode) < 0) Weather.Mode = "Off";
             Weather.Amount = Math.Clamp(Weather.Amount, 5, 100);
             Weather.Wind = Math.Clamp(Weather.Wind, 0, 100);

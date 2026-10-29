@@ -37,6 +37,14 @@ namespace MonitorDeck
                 Shutdown();
                 return;
             }
+            int catArg = Array.IndexOf(e.Args, "--cat-test");
+            if (catArg >= 0 && catArg + 1 < e.Args.Length)
+            {
+                try { UI.CatTest.Run(e.Args[catArg + 1]); }
+                catch (Exception ex) { System.IO.File.WriteAllText(System.IO.Path.Combine(e.Args[catArg + 1], "cat-test-error.txt"), ex.ToString()); }
+                Shutdown();
+                return;
+            }
             int wlArg = Array.IndexOf(e.Args, "--weather-live");
             if (wlArg >= 0 && wlArg + 2 < e.Args.Length)
             {
