@@ -29,7 +29,7 @@ namespace MonitorDeck.UI
     /// </summary>
     public sealed partial class MinimizeEffects
     {
-        public static readonly string[] CloseStyles = { "Off", "Explosion", "Burn away", "Shatter", "Disintegrate", "TV off", "Black hole", "Melt" };
+        public static readonly string[] CloseStyles = { "Off", "Explosion", "Burn away", "Shatter", "Disintegrate", "TV off", "Black hole", "Melt", "Glitch", "Shredder", "Fly away", "Pixelate" };
 
         string _closeStyle = "Off";
         double _closeSpeed = 1;
@@ -43,7 +43,11 @@ namespace MonitorDeck.UI
             public RECT Rect;   // its visible frame on screen (pixels)
             public Point Hit;   // where it was closed from (the close button), or its middle
             public DateTime At;
+            public long Taken;  // Stopwatch ticks just before the picture was taken
+            public double Ttl;  // seconds it stays usable
         }
+
+        readonly Dictionary<IntPtr, long> _goneEarly = new Dictionary<IntPtr, long>(); // windows that went before their picture was ready (under _lock)
 
         public bool CloseOn => _closeStyle != "Off";
 
@@ -83,6 +87,7 @@ namespace MonitorDeck.UI
             if (_inputThread != null) return;
             _mouseProc = MouseHook;
             _keyProc = KeyHook;
+            EnsureClickWorker();
             using var ready = new ManualResetEventSlim();
             _inputThread = new Thread(() =>
             {
@@ -107,13 +112,29 @@ namespace MonitorDeck.UI
             _inputThread = null;
         }
 
+        // Clicks are checked on a worker of their own (not the shared thread pool, which can be slow to start when
+        // busy): the picture has to be taken in the moment between the mouse going down and the window closing.
+        readonly System.Collections.Concurrent.BlockingCollection<POINT> _clicks = new System.Collections.Concurrent.BlockingCollection<POINT>();
+        Thread _clickWorker;
+
+        void EnsureClickWorker()
+        {
+            if (_clickWorker != null) return;
+            _clickWorker = new Thread(() =>
+            {
+                foreach (var pt in _clicks.GetConsumingEnumerable())
+                    if (_clicks.Count < 3) ProbeCloseButton(pt); // a burst of clicks: only the latest matter
+            })
+            { IsBackground = true, Name = "MonitorDeck close pictures", Priority = ThreadPriority.AboveNormal };
+            _clickWorker.Start();
+        }
+
         IntPtr MouseHook(int code, IntPtr w, IntPtr l)
         {
-            if (code >= 0 && (int)w == 0x0201) // WM_LBUTTONDOWN: check the button under it in the background
+            if (code >= 0 && (int)w == 0x0201) // WM_LBUTTONDOWN: check the button under it on the worker
             {
                 var m = Marshal.PtrToStructure<MSLL>(l);
-                var pt = new POINT(m.x, m.y);
-                ThreadPool.QueueUserWorkItem(_ => ProbeCloseButton(pt));
+                _clicks.Add(new POINT(m.x, m.y));
             }
             return CallNextHookEx(IntPtr.Zero, code, w, l);
         }
@@ -131,19 +152,43 @@ namespace MonitorDeck.UI
             return CallNextHookEx(IntPtr.Zero, code, w, l);
         }
 
-        /// <summary>The mouse went down: if it's on a window's close button, take the window's picture.</summary>
+        /// <summary>
+        /// The mouse went down. On a window's close button (as the window itself reports it), or in the top-right corner
+        /// where apps that draw their own title bar (Discord, Spotify, VS Code...) put theirs, take the window's picture.
+        /// In the corner the picture is taken first and the button checked after, so a quick click isn't missed.
+        /// </summary>
         void ProbeCloseButton(POINT pt)
         {
             try
             {
+                if (!CloseOn) return;
                 var w = Win32.WindowFromPoint(pt);
                 if (w == IntPtr.Zero) return;
                 var root = Win32.GetAncestor(w, 2); // GA_ROOT
-                if (root == IntPtr.Zero || !WindowUtil.IsAppWindow(root)) return;
+                if (root == IntPtr.Zero || WindowUtil.IsOwn(root) || !WindowUtil.IsAppWindow(root)) return;
+                var frame = WindowUtil.GetFrame(root);
+                uint dpi = GetDpiForWindow(root);
+                double k = (dpi == 0 ? 96 : dpi) / 96.0;
+                bool corner = pt.X >= frame.Right - 64 * k && pt.Y <= frame.Top + 48 * k && pt.X <= frame.Right && pt.Y >= frame.Top;
+
                 var lp = (IntPtr)((pt.Y << 16) | (pt.X & 0xFFFF));
-                bool OnClose(IntPtr h) => Win32.SendMessageTimeout(h, 0x0084, IntPtr.Zero, lp, Win32.SMTO_ABORTIFHUNG, 120, out var hit) != IntPtr.Zero
-                                          && hit.ToInt64() == 20; // HTCLOSE
-                if (OnClose(root) || (w != root && OnClose(w))) Prime(root, new Point(pt.X, pt.Y));
+                int Hit(IntPtr h) => Win32.SendMessageTimeout(h, 0x0084, IntPtr.Zero, lp, Win32.SMTO_ABORTIFHUNG, 120, out var r) != IntPtr.Zero ? (int)r.ToInt64() : -1;
+
+                if (corner)
+                {
+                    var shot = Shoot(root, new Point(pt.X, pt.Y));
+                    if (shot == null) return;
+                    int a = Hit(root), b = w != root ? Hit(w) : a;
+                    // Its own minimize or maximize button, or the plain title bar: not a close.
+                    if (a != 20 && b != 20 && (a is 8 or 9 or 2 || b is 8 or 9)) return;
+                    shot.Ttl = a == 20 || b == 20 ? 15 : 4; // a drawn-on button is less certain: keep it briefly
+                    Keep(root, shot);
+                }
+                else if (Hit(root) == 20 || (w != root && Hit(w) == 20))
+                {
+                    var shot = Shoot(root, new Point(pt.X, pt.Y));
+                    if (shot != null) Keep(root, shot);
+                }
             }
             catch { }
         }
@@ -151,21 +196,42 @@ namespace MonitorDeck.UI
         /// <summary>Takes a picture of a window that's on screen, in case it closes in a moment.</summary>
         void Prime(IntPtr h, Point? hit)
         {
-            if (!CloseOn || h == IntPtr.Zero || Win32.IsIconic(h) || !WindowUtil.IsAppWindow(h)) return;
-            var r = ClipToScreens(WindowUtil.GetFrame(h));
-            if (r.Width < 40 || r.Height < 40) return;
-            var picture = ScreenTools.Capture(r);
-            Keep(h, picture, r, hit ?? Center(r));
+            var shot = Shoot(h, hit);
+            if (shot != null) Keep(h, shot);
         }
 
-        void Keep(IntPtr h, BitmapSource picture, RECT r, Point hit)
+        Primed Shoot(IntPtr h, Point? hit)
         {
+            if (!CloseOn || h == IntPtr.Zero || Win32.IsIconic(h) || !WindowUtil.IsAppWindow(h)) return null;
+            var r = ClipToScreens(WindowUtil.GetFrame(h));
+            if (r.Width < 40 || r.Height < 40) return null;
+            long taken = Stopwatch.GetTimestamp();
+            return new Primed { Picture = ScreenTools.Capture(r), Rect = r, Hit = hit ?? Center(r), At = DateTime.UtcNow, Taken = taken, Ttl = 15 };
+        }
+
+        void Keep(IntPtr h, BitmapSource picture, RECT r, Point hit) =>
+            Keep(h, new Primed { Picture = picture, Rect = r, Hit = hit, At = DateTime.UtcNow, Taken = Stopwatch.GetTimestamp(), Ttl = 15 });
+
+        void Keep(IntPtr h, Primed shot)
+        {
+            var r = shot.Rect;
+            bool closedAlready = false;
             lock (_lock)
             {
-                foreach (var old in _primed.Where(p => (DateTime.UtcNow - p.Value.At).TotalSeconds > 20).Select(p => p.Key).ToList()) _primed.Remove(old);
-                _primed[h] = new Primed { Picture = picture, Rect = r, Hit = hit, At = DateTime.UtcNow };
-                while (_primed.Count > 8) _primed.Remove(_primed.OrderBy(p => p.Value.At).First().Key);
+                foreach (var old in _primed.Where(p => (DateTime.UtcNow - p.Value.At).TotalSeconds > p.Value.Ttl).Select(p => p.Key).ToList()) _primed.Remove(old);
+                // The window went while its picture was being taken (a very quick click): the picture is from before, so play now.
+                if (_goneEarly.TryGetValue(h, out var goneAt))
+                {
+                    _goneEarly.Remove(h);
+                    closedAlready = goneAt >= shot.Taken && Stopwatch.GetElapsedTime(goneAt).TotalSeconds < 1.5;
+                }
+                if (!closedAlready)
+                {
+                    _primed[h] = shot;
+                    while (_primed.Count > 8) _primed.Remove(_primed.OrderBy(p => p.Value.At).First().Key);
+                }
             }
+            if (closedAlready) { _ui.BeginInvoke(new Action(() => Play(shot))); return; }
             // Get the (see-through) overlay up and sized now, so the effect can draw its first frame the moment the window goes.
             var style = _closeStyle;
             _ui.BeginInvoke(new Action(() =>
@@ -186,7 +252,8 @@ namespace MonitorDeck.UI
             var mon = Monitors.FromPoint(r.Left + r.Width / 2, r.Top + r.Height / 2).Bounds;
             return style switch
             {
-                "Explosion" or "Shatter" or "Disintegrate" => Union(r, mon),
+                "Explosion" or "Shatter" or "Disintegrate" or "Shredder" or "Fly away" => Union(r, mon),
+                "Glitch" => Inflate(r, Math.Max(40, r.Width / 10)),
                 "Burn away" => Inflate(r, 60),
                 "Black hole" => Inflate(r, (int)(Math.Max(r.Width, r.Height) * 0.25)),
                 "Melt" => new RECT(r.Left, r.Top, r.Right, r.Bottom + MeltRoom(r)),
@@ -254,15 +321,32 @@ namespace MonitorDeck.UI
         /// <summary>Called when a window hides or is destroyed: if its picture was just taken, play the effect.</summary>
         public void OnWindowGone(IntPtr h)
         {
+            if (!CloseOn) return;
             Primed p;
             lock (_lock)
             {
-                if (!_primed.TryGetValue(h, out p)) return;
+                if (!_primed.TryGetValue(h, out p))
+                {
+                    // Its picture may still be on the way (a very quick click): note when it went.
+                    if (!_goneEarly.ContainsKey(h))
+                    {
+                        foreach (var old in _goneEarly.Where(g => Stopwatch.GetElapsedTime(g.Value).TotalSeconds > 2).Select(g => g.Key).ToList()) _goneEarly.Remove(old);
+                        _goneEarly[h] = Stopwatch.GetTimestamp();
+                    }
+                    return;
+                }
                 // Still on screen (another kind of "hidden" notice): keep waiting.
                 if (Win32.IsWindow(h) && Win32.IsWindowVisible(h) && !WindowUtil.IsCloaked(h)) return;
                 _primed.Remove(h);
             }
-            if (!CloseOn || (DateTime.UtcNow - p.At).TotalSeconds > 15 || Busy() >= 8) return;
+            if ((DateTime.UtcNow - p.At).TotalSeconds > p.Ttl) return;
+            Play(p);
+        }
+
+        /// <summary>Starts the effect for a window that just went.</summary>
+        void Play(Primed p)
+        {
+            if (!CloseOn || Busy() >= 8) return;
             try
             {
                 var style = _closeStyle;
@@ -380,7 +464,7 @@ namespace MonitorDeck.UI
             public readonly List<UIElement> Elements = new List<UIElement>();
         }
 
-        static readonly string[] ShaderStyles = { "Burn away", "Black hole", "Melt" };
+        static readonly string[] ShaderStyles = { "Burn away", "Black hole", "Melt", "Glitch", "Pixelate" };
 
         void StartClose(Primed p, string style, double speed, long gone)
         {
@@ -391,10 +475,12 @@ namespace MonitorDeck.UI
                 var r = p.Rect;
                 int ext = MeltRoom(r);
                 Cover(CloseArea(style, r));
+                // Closing a window activates the next one, and an always-on-top one would come up over the overlay.
+                Win32.SetWindowPos(_overlay.Hwnd, Win32.HWND_TOPMOST, 0, 0, 0, 0, Win32.SWP_NOMOVE | Win32.SWP_NOSIZE | Win32.SWP_NOACTIVATE);
                 a.Duration = style switch
                 {
                     "Explosion" => 1100, "Burn away" => 1500, "Shatter" => 1300, "Disintegrate" => 1600,
-                    "TV off" => 700, "Black hole" => 1000, _ => 1300,
+                    "TV off" => 700, "Black hole" => 1000, "Glitch" => 750, "Shredder" => 1500, "Fly away" => 750, "Pixelate" => 900, _ => 1300,
                 } / speed;
                 a.Frame = style switch
                 {
@@ -404,6 +490,10 @@ namespace MonitorDeck.UI
                     "Disintegrate" => Disintegrate(a, p),
                     "TV off" => TvOff(a, p),
                     "Black hole" => BlackHole(a, p),
+                    "Glitch" => Glitch(a, p),
+                    "Shredder" => Shredder(a, p),
+                    "Fly away" => FlyAway(a, p),
+                    "Pixelate" => Pixelate(a, p),
                     _ => Melt(a, p, ext),
                 };
                 a.Clock = Stopwatch.StartNew();
@@ -912,6 +1002,198 @@ namespace MonitorDeck.UI
             };
         }
 
+        // ---------------- Glitch, Pixelate, Shredder, Fly away ----------------
+
+        Action<double, double> Glitch(CloseAnim a, Primed p)
+        {
+            var r = p.Rect;
+            double w = r.Width, h = r.Height, mx = Math.Max(40, w / 10);
+            // Wider than the window, so slices can jump sideways.
+            var brush = new ImageBrush(p.Picture) { Stretch = Stretch.Fill, ViewportUnits = BrushMappingMode.Absolute, Viewport = new Rect(mx, 0, w, h), TileMode = TileMode.None };
+            var fx = new FxShader(Shader("Glitch"), null) { P2 = mx / (w + 2 * mx) };
+            var el = Add(a, new Rectangle { Width = w + 2 * mx, Height = h, Fill = brush, Effect = fx, IsHitTestVisible = false });
+            return (t, sec) =>
+            {
+                fx.P0 = t;
+                fx.P1 = Math.Floor(sec * 22) * 0.1379 % 1; // a new random look ~22 times a second, like a bad signal
+                Canvas.SetLeft(el, r.Left - mx - _overlay.Origin.X);
+                Canvas.SetTop(el, r.Top - _overlay.Origin.Y);
+            };
+        }
+
+        Action<double, double> Pixelate(CloseAnim a, Primed p)
+        {
+            var r = p.Rect;
+            double w = r.Width, h = r.Height;
+            var fx = new FxShader(Shader("Pixelate"), null) { P1 = w, P2 = h };
+            var el = Add(a, new Rectangle { Width = w, Height = h, Fill = new ImageBrush(p.Picture) { Stretch = Stretch.Fill }, Effect = fx, IsHitTestVisible = false });
+            return (t, sec) =>
+            {
+                fx.P0 = t;
+                Canvas.SetLeft(el, r.Left - _overlay.Origin.X);
+                Canvas.SetTop(el, r.Top - _overlay.Origin.Y);
+            };
+        }
+
+        /// <summary>The window slides down into a shredder slot along its bottom edge and comes out as swaying paper strips.</summary>
+        Action<double, double> Shredder(CloseAnim a, Primed p)
+        {
+            var r = p.Rect;
+            double w = r.Width, h = r.Height;
+            int strips = Math.Clamp((int)(w / 16), 8, 120), rows = 18;
+            double sw = w / strips;
+            int perStrip = (rows + 1) * 2;
+            var uv = new Point[strips * perStrip];
+            var idx = new List<int>(strips * rows * 6);
+            for (int s = 0; s < strips; s++)
+                for (int j = 0; j <= rows; j++)
+                {
+                    int b = s * perStrip + j * 2;
+                    uv[b] = new Point(s * sw / w, (double)j / rows);
+                    uv[b + 1] = new Point((s + 1) * sw / w, (double)j / rows);
+                    if (j < rows) { idx.AddRange(new[] { b, b + 2, b + 1, b + 1, b + 2, b + 3 }); }
+                }
+            var mesh = AddMesh(a, p.Picture, uv, idx.ToArray(), Colors.White);
+            var sway = Enumerable.Range(0, strips).Select(_ => Rnd(-1, 1)).ToArray();
+            var phase = Enumerable.Range(0, strips).Select(_ => Rnd(0, Math.PI * 2)).ToArray();
+            var fall = Enumerable.Range(0, strips).Select(_ => Rnd(0.85, 1.25)).ToArray();
+            double slot = r.Bottom, cx = r.Left + w / 2.0;
+
+            // The shredder: a dark slot with a metal lip along the bottom of the window.
+            var bar = Add(a, new Rectangle
+            {
+                Width = w + 36, Height = 16, RadiusX = 4, RadiusY = 4, IsHitTestVisible = false,
+                Fill = new LinearGradientBrush(new GradientStopCollection { new GradientStop(Color.FromRgb(0x9A, 0xA3, 0xAD), 0), new GradientStop(Color.FromRgb(0x3A, 0x40, 0x48), 0.45), new GradientStop(Color.FromRgb(0x10, 0x12, 0x16), 1) }, 90),
+            });
+            bar.RenderTransform = new ScaleTransform(1, 1);
+
+            return (t, sec) =>
+            {
+                var o = _overlay.Origin;
+                double feed = EaseIn(Phase(t, 0.05, 0.82)) * 0.25 + Phase(t, 0.05, 0.82) * 0.9; // how far the paper has gone down (window heights)
+                var pts = mesh.Points;
+                for (int s = 0; s < strips; s++)
+                {
+                    double sx = r.Left + s * sw, scx = sx + sw / 2;
+                    for (int j = 0; j <= rows; j++)
+                    {
+                        double y = r.Top + h * j / rows + feed * h;
+                        double depth = Math.Max(0, y - slot);
+                        // Under the slot the strips fan out a little and sway, more the further down they hang.
+                        double dx = (scx - cx) * 0.18 * depth / h * fall[s] + sway[s] * Math.Sin(phase[s] + depth * 0.025 + sec * 5) * Math.Min(depth, 90) * 0.22;
+                        double dy = depth * (fall[s] - 1) * 0.6;
+                        int b = s * perStrip + j * 2;
+                        double gap = depth > 0 ? 1.2 : 0; // a hair apart once cut
+                        pts[b] = new Point3D(sx + gap + dx - o.X, -(y + dy - o.Y), 0);
+                        pts[b + 1] = new Point3D(sx + sw - gap + dx - o.X, -(y + dy - o.Y), 0);
+                    }
+                }
+                mesh.Commit(1 - Phase(t, 0.78, 1), 0);
+                Canvas.SetLeft(bar, r.Left - 18 - o.X);
+                Canvas.SetTop(bar, slot - 8 - o.Y);
+                bar.Opacity = Phase(t, 0, 0.06) * (1 - Phase(t, 0.85, 1));
+            };
+        }
+
+        /// <summary>The window tips back and flies off into the distance, like a card thrown away.</summary>
+        Action<double, double> FlyAway(CloseAnim a, Primed p)
+        {
+            var r = p.Rect;
+            double w = r.Width, h = r.Height, cx = r.Left + w / 2.0, cy = r.Top + h / 2.0;
+            int n = 12;
+            var uv = new Point[(n + 1) * (n + 1)];
+            var idx = new List<int>(n * n * 6);
+            for (int j = 0; j <= n; j++)
+                for (int i = 0; i <= n; i++)
+                {
+                    uv[j * (n + 1) + i] = new Point((double)i / n, (double)j / n);
+                    if (i < n && j < n) { int b = j * (n + 1) + i; idx.AddRange(new[] { b, b + n + 1, b + 1, b + 1, b + n + 1, b + n + 2 }); }
+                }
+            var mesh = AddMesh(a, p.Picture, uv, idx.ToArray(), Colors.Black);
+            double focal = Math.Max(w, h) * 1.6;
+            double side = Random.Shared.Next(2) == 0 ? -1 : 1;
+
+            return (t, sec) =>
+            {
+                var o = _overlay.Origin;
+                double e = EaseIn(t) * 0.6 + t * 0.4;
+                double ax = -1.05 * Smooth(t * 1.4);          // tips back
+                double ay = side * 0.45 * e;                    // and turns a little
+                double az = side * 0.25 * e;
+                double z = e * focal * 3.2, ty = -h * 0.55 * e;  // away and up
+                double cxs = Math.Cos(ax), sxs = Math.Sin(ax), cys = Math.Cos(ay), sys = Math.Sin(ay), czs = Math.Cos(az), szs = Math.Sin(az);
+                var pts = mesh.Points;
+                for (int j = 0; j <= n; j++)
+                    for (int i = 0; i <= n; i++)
+                    {
+                        double x = (i / (double)n - 0.5) * w, y = (j / (double)n - 0.5) * h, zz = 0;
+                        // pivot near the bottom edge so it tips back like a lid
+                        y -= h * 0.5;
+                        double y1 = y * cxs - zz * sxs, z1 = y * sxs + zz * cxs;
+                        double x2 = x * cys + z1 * sys, z2 = -x * sys + z1 * cys;
+                        double x3 = x2 * czs - y1 * szs, y3 = x2 * szs + y1 * czs;
+                        y3 += h * 0.5 + ty;
+                        double depth = Math.Max(1, focal + z2 + z);
+                        double k = focal / depth;
+                        pts[j * (n + 1) + i] = new Point3D(cx + x3 * k - o.X, -(cy + y3 * k - o.Y), 0);
+                    }
+                // Darkens a touch as it turns away from the light.
+                mesh.Commit(1 - Phase(t, 0.55, 1), 0);
+            };
+        }
+
+        const string GlitchHlsl = @"
+sampler2D input : register(s0);
+float progress : register(c0);
+float seed : register(c1);
+float mx : register(c2);
+float hash(float2 p) { return frac(sin(dot(p, float2(12.9898, 78.233))) * 43758.5453); }
+float4 main(float2 uv : TEXCOORD) : COLOR
+{
+    float t = progress;
+    float k = saturate(t * 1.5);
+    float band = floor(uv.y * 26.0);
+    float hb = hash(float2(band, seed * 91.0));
+    float shift = (hash(float2(band + 7.0, seed * 37.0)) - 0.5) * 2.0 * mx * k * step(1.0 - 0.75 * k, hb);
+    float2 u = uv + float2(shift, 0);
+    float off = (0.004 + 0.02 * k) * (1 - 2 * mx);
+    float4 cr = tex2D(input, u + float2(off, 0));
+    float4 cg = tex2D(input, u);
+    float4 cb = tex2D(input, u - float2(off, 0));
+    float a = max(cg.a, max(cr.a, cb.a));
+    float4 c = float4(cr.r, cg.g, cb.b, a);
+    c.rgb *= 0.88 + 0.12 * sin(uv.y * 900.0);
+    float2 blk = floor(float2((uv.x - mx) / (1 - 2 * mx), uv.y) * float2(16, 11));
+    float gone = step(hash(blk + 3.1), t * 1.3 - 0.2);
+    float flash = step(0.94, hash(blk + seed * 13.0)) * k;
+    c.rgb = lerp(c.rgb, float3(0.6, 1.0, 1.0) * c.a, flash * 0.55);
+    c *= 1 - gone;
+    c *= 1 - smoothstep(0.82, 1.0, t);
+    return c;
+}";
+
+        const string PixelateHlsl = @"
+sampler2D input : register(s0);
+float progress : register(c0);
+float width : register(c1);
+float height : register(c2);
+float hash(float2 p) { return frac(sin(dot(p, float2(12.9898, 78.233))) * 43758.5453); }
+float4 main(float2 uv : TEXCOORD) : COLOR
+{
+    float t = progress;
+    float bs = max(1.0, floor(1.0 + pow(saturate(t / 0.55), 1.6) * 44.0));
+    float2 size = float2(width, height);
+    float2 cell = floor(uv * size / bs);
+    float2 suv = (cell + 0.5) * bs / size;
+    float4 c = tex2D(input, suv);
+    float2 big = floor(uv * size / 44.0);
+    float h = hash(big);
+    float leave = saturate((t - 0.35) / 0.6);
+    float a = saturate((h - leave) * 10.0 + 1.0);
+    a *= step(leave * 1.02, h + 0.02);
+    return c * saturate(a);
+}";
+
         // Pixel shaders, compiled once by Windows' own shader compiler (d3dcompiler_47.dll ships with Windows 10/11).
         // WPF works with premultiplied colours, so a pixel's colour is always scaled by its alpha.
         const string BurnHlsl = @"
@@ -1012,7 +1294,7 @@ float4 main(float2 uv : TEXCOORD) : COLOR
                     _shadersOk ??= RenderCapability.IsPixelShaderVersionSupported(3, 0);
                     if (_shadersOk == true)
                     {
-                        var src = style switch { "Burn away" => BurnHlsl, "Black hole" => BlackHoleHlsl, _ => MeltHlsl };
+                        var src = style switch { "Burn away" => BurnHlsl, "Black hole" => BlackHoleHlsl, "Glitch" => GlitchHlsl, "Pixelate" => PixelateHlsl, _ => MeltHlsl };
                         int hr = D3DCompile(src, (IntPtr)src.Length, style, IntPtr.Zero, IntPtr.Zero, "main", "ps_3_0", 1 << 15, 0, out var blob, out var errors);
                         if (hr >= 0 && blob != null)
                         {

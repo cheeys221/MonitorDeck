@@ -1341,7 +1341,7 @@
                         <Border Style="{StaticResource Card}">
                             <StackPanel>
                                 <TextBlock Text="Close effect" Style="{StaticResource H2}"/>
-                                <TextBlock Style="{StaticResource Sub}" Text="What a window does when you close it: explode, burn away, shatter like glass, turn to dust, switch off like an old TV, get pulled into a black hole or melt. Works when you click a window's X, press Alt+F4 (or Ctrl+W / Ctrl+Q), or close it from MonitorDeck's taskbar."/>
+                                <TextBlock Style="{StaticResource Sub}" Text="What a window does when you close it: explode, burn away, shatter like glass, turn to dust, switch off like an old TV, get pulled into a black hole, melt, glitch out, go through a shredder, fly away or pixelate. Works when you click a window's X (including apps that draw their own), press Alt+F4 (or Ctrl+W / Ctrl+Q), or close it from MonitorDeck's taskbar."/>
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock Text="Effect" VerticalAlignment="Center" Width="100"/>
                                     <ComboBox x:Name="CloseStylePicker" Width="180" SelectedItem="{Binding Pro.Windows.CloseEffect}" ItemsSource="{Binding CloseStyles, RelativeSource={RelativeSource AncestorType=Window}}"/>
