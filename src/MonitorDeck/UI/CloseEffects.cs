@@ -30,7 +30,7 @@ namespace MonitorDeck.UI
     public sealed partial class MinimizeEffects
     {
         public static readonly string[] CloseStyles = { "Off", "Explosion", "Burn away", "Shatter", "Disintegrate", "TV off", "Black hole", "Melt", "Glitch", "Shredder", "Fly away", "Pixelate",
-            "Minecraft", "Game Over", "Coin collect", "K.O.", "Line clear", "Teleport" };
+            "Minecraft", "Game Over", "Coin collect", "K.O.", "Line clear", "Teleport", "Brick breaker", "Space shooter", "Fruit slice", "Wasted", "You died", "Snake" };
 
         string _closeStyle = "Off";
         double _closeSpeed = 1;
@@ -255,7 +255,9 @@ namespace MonitorDeck.UI
             var mon = Monitors.FromPoint(r.Left + r.Width / 2, r.Top + r.Height / 2).Bounds;
             return style switch
             {
-                "Explosion" or "Shatter" or "Disintegrate" or "Shredder" or "Fly away" or "Minecraft" or "Coin collect" or "K.O." or "Line clear" or "Teleport" => Union(r, mon),
+                "Explosion" or "Shatter" or "Disintegrate" or "Shredder" or "Fly away" or "Minecraft" or "Coin collect" or "K.O." or "Line clear" or "Teleport"
+                    or "Brick breaker" or "Space shooter" or "Fruit slice" or "You died" or "Snake" => Union(r, mon),
+                "Wasted" => Inflate(r, (int)(Math.Max(r.Width, r.Height) * 0.08) + 20),
                 "Game Over" => Inflate(r, 20),
                 "Glitch" => Inflate(r, Math.Max(40, r.Width / 10)),
                 "Burn away" => Inflate(r, 60),
@@ -468,7 +470,7 @@ namespace MonitorDeck.UI
             public readonly List<UIElement> Elements = new List<UIElement>();
         }
 
-        static readonly string[] ShaderStyles = { "Burn away", "Black hole", "Melt", "Glitch", "Pixelate", "Game Over", "Teleport" };
+        static readonly string[] ShaderStyles = { "Burn away", "Black hole", "Melt", "Glitch", "Pixelate", "Game Over", "Teleport", "Wasted", "You died" };
 
         void StartClose(Primed p, string style, double speed, long gone)
         {
@@ -485,7 +487,8 @@ namespace MonitorDeck.UI
                 {
                     "Explosion" => 1100, "Burn away" => 1500, "Shatter" => 1300, "Disintegrate" => 1600,
                     "TV off" => 700, "Black hole" => 1000, "Glitch" => 750, "Shredder" => 1500, "Fly away" => 750, "Pixelate" => 900,
-                    "Minecraft" => 1700, "Game Over" => 1700, "Coin collect" => 1100, "K.O." => 1500, "Line clear" => 1300, "Teleport" => 1100, _ => 1300,
+                    "Minecraft" => 1700, "Game Over" => 1700, "Coin collect" => 1100, "K.O." => 1500, "Line clear" => 1300, "Teleport" => 1100,
+                    "Brick breaker" => 1900, "Space shooter" => 2000, "Fruit slice" => 1300, "Wasted" => 2000, "You died" => 2400, "Snake" => 1900, _ => 1300,
                 } / speed;
                 a.Frame = style switch
                 {
@@ -505,6 +508,12 @@ namespace MonitorDeck.UI
                     "K.O." => KnockOut(a, p),
                     "Line clear" => LineClear(a, p),
                     "Teleport" => Teleport(a, p),
+                    "Brick breaker" => BrickBreaker(a, p),
+                    "Space shooter" => SpaceShooter(a, p),
+                    "Fruit slice" => FruitSlice(a, p),
+                    "Wasted" => Wasted(a, p),
+                    "You died" => YouDied(a, p),
+                    "Snake" => Snake(a, p),
                     _ => Melt(a, p, ext),
                 };
                 a.Clock = Stopwatch.StartNew();
@@ -1306,7 +1315,7 @@ float4 main(float2 uv : TEXCOORD) : COLOR
                     if (_shadersOk == true)
                     {
                         var src = style switch { "Burn away" => BurnHlsl, "Black hole" => BlackHoleHlsl, "Glitch" => GlitchHlsl, "Pixelate" => PixelateHlsl,
-                            "Game Over" => GameOverHlsl, "Teleport" => TeleportHlsl, _ => MeltHlsl };
+                            "Game Over" => GameOverHlsl, "Teleport" => TeleportHlsl, "Wasted" or "You died" => WastedHlsl, _ => MeltHlsl };
                         int hr = D3DCompile(src, (IntPtr)src.Length, style, IntPtr.Zero, IntPtr.Zero, "main", "ps_3_0", 1 << 15, 0, out var blob, out var errors);
                         if (hr >= 0 && blob != null)
                         {
