@@ -1513,8 +1513,15 @@ namespace MonitorDeck.UI
             };
         }
 
+        const int ABN_FULLSCREENAPP = 2;
+
+        /// <summary>A bar hidden for a full-screen app never shows itself, whatever else asks it to move.</summary>
+        protected override bool MayShow => !_fullscreenHidden;
+
         public void ShowBar()
         {
+            // A bar that's (re)built while something is full screen here starts out hidden.
+            if (_s.HideForFullscreen && TopWindowIsFullscreen(_monitor)) _fullscreenHidden = true;
             if (_reserveWithAppBar && !_s.AutoHide) RegisterAppBar();
             else PlaceAt(BarRect());
 
@@ -1602,6 +1609,9 @@ namespace MonitorDeck.UI
             {
                 if (wParam.ToInt32() == Win32.ABN_POSCHANGED)
                     Dispatcher.BeginInvoke(new Action(SetAppBarPos), DispatcherPriority.Background);
+                // Windows' own notice that an app went full screen (or stopped): react right away.
+                else if (wParam.ToInt32() == ABN_FULLSCREENAPP)
+                    Dispatcher.BeginInvoke(new Action(() => CheckFullscreen(Win32.GetForegroundWindow())), DispatcherPriority.Background);
                 handled = true;
                 return IntPtr.Zero;
             }
@@ -1706,6 +1716,9 @@ namespace MonitorDeck.UI
                 if (!Win32.IsWindowVisible(h) || Win32.IsIconic(h) || WindowUtil.IsOwn(h) || WindowUtil.IsShell(h) || WindowUtil.IsCloaked(h)) return true;
                 if (Win32.MonitorFromWindow(h, Win32.MONITOR_DEFAULTTONEAREST) != m.Handle) return true;
                 if (WindowUtil.IsFullscreen(h, m)) { result = true; return false; }
+                // Small always-on-top windows (picture-in-picture, game and chat overlays) float over a full-screen
+                // app without replacing it: look past them.
+                if ((Win32.GetExStyle(h) & Win32.WS_EX_TOPMOST) != 0) return true;
                 // A normal app window is in front, so nothing full screen is showing here.
                 return !WindowUtil.IsAppWindow(h);
             }, IntPtr.Zero);

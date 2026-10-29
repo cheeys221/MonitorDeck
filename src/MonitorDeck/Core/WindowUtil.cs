@@ -70,8 +70,11 @@ namespace MonitorDeck.Core
         {
             if (m == null || Win32.IsIconic(h)) return false;
             Win32.GetWindowRect(h, out var r);
-            return r.Left <= m.Bounds.Left && r.Top <= m.Bounds.Top && r.Right >= m.Bounds.Right && r.Bottom >= m.Bounds.Bottom
-                   && (Win32.GetStyle(h) & Win32.WS_CAPTION) != Win32.WS_CAPTION;
+            if (!(r.Left <= m.Bounds.Left && r.Top <= m.Bounds.Top && r.Right >= m.Bounds.Right && r.Bottom >= m.Bounds.Bottom)) return false;
+            // Covering the screen with no title bar is full screen. Some apps (Windows' own video and photo apps,
+            // some games) keep their title-bar style while full screen, so those count too, as long as they're
+            // not simply maximized (a maximized window overlaps the screen edges by its invisible borders).
+            return (Win32.GetStyle(h) & Win32.WS_CAPTION) != Win32.WS_CAPTION || !Win32.IsZoomed(h);
         }
 
         public static bool IsOwn(IntPtr h) => GetPid(h) == OwnPid;

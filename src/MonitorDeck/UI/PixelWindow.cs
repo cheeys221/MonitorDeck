@@ -36,16 +36,25 @@ namespace MonitorDeck.UI
             HwndSource.FromHwnd(Hwnd)?.AddHook(WndProc);
         }
 
+        /// <summary>False while the window must stay hidden (e.g. a taskbar out of the way of a full-screen app):
+        /// it still learns where it belongs, but placing it won't show it.</summary>
+        protected virtual bool MayShow => true;
+
         public void PlaceAt(RECT r)
         {
             _target = r;
-            if (!IsVisible) Show();
+            if (!IsVisible)
+            {
+                if (!MayShow) return;
+                Show();
+            }
             ApplyPlacement();
         }
 
         void ApplyPlacement()
         {
             if (_target is not RECT r || Hwnd == IntPtr.Zero) return;
+            if (!MayShow && !Win32.IsWindowVisible(Hwnd)) return;
             Win32.SetWindowPos(Hwnd, Topmost ? Win32.HWND_TOPMOST : IntPtr.Zero, r.Left, r.Top, r.Width, r.Height,
                 Win32.SWP_NOACTIVATE | Win32.SWP_SHOWWINDOW | (Topmost ? 0 : Win32.SWP_NOZORDER));
         }
