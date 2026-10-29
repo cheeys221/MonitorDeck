@@ -68,6 +68,11 @@ namespace MonitorDeck.UI
             }
             var bitMesh = AddMesh(a, p.Picture, buv, bidx, Colors.White);
 
+            if (_look != null)
+            {
+                SetPickaxe(_look.PickaxeMaterial, _look.PickaxeSize, _look.PickaxePicture);
+                _minerSkin = _look.MinerSkin ?? "";
+            }
             var miner = BuildMiner(u, out var frontArm, out var backArm, out var frontLeg, out var backLeg, out var flip, LoadSkin(_minerSkin));
             Add(a, miner);
 
@@ -295,10 +300,7 @@ namespace MonitorDeck.UI
 
             // ---- front arm, holding the pickaxe ----
             var fa = Limb(0, -22, out frontArm);
-            var pick = new Image { Source = PickaxeSprite(), Stretch = Stretch.Fill, Width = 16 * 0.9 * u, Height = 16 * 0.9 * u };
-            RenderOptions.SetBitmapScalingMode(pick, BitmapScalingMode.NearestNeighbor);
-            Canvas.SetLeft(pick, ox - 3.5 * 0.9 * u); Canvas.SetTop(pick, oy - 12.4 * u - 12.5 * 0.9 * u); // grip pixel in the hand
-            fa.Children.Add(pick);
+            AddPickaxe(fa, u, ox, oy);
             Box(fa, -2, -24, 2, -17, shirt); Box(fa, 1.2, -24, 2, -17, shirtLight); Box(fa, -2, -17.6, 2, -17, shirtDark); // sleeve and cuff
             Box(fa, -2, -17, 2, -12, skin); Box(fa, 1.2, -17, 2, -12, skinLight); Box(fa, -2, -12.8, 2, -12, skinDark);     // forearm and hand
 
@@ -311,8 +313,96 @@ namespace MonitorDeck.UI
         /// A 16×16 pixel-art pickaxe (MonitorDeck's own drawing): a shaded wooden handle running diagonally up to the
         /// right, a curved iron head across its top, and a dark outline around everything.
         /// </summary>
-        static BitmapSource PickaxeSprite()
+        public static readonly string[] PickaxeMaterials = { "Wood", "Stone", "Iron", "Gold", "Diamond" };
+
+        // The pickaxe the miner carries (set from settings): material, size in percent, and an optional picture of the user's.
+        static string _pickMaterial = "Iron", _pickPicture = "";
+        static double _pickSize = 1;
+
+        public void SetPickaxe(string material, int sizePercent, string picture)
         {
+            _pickMaterial = PickaxeMaterials.Contains(material) ? material : "Iron";
+            _pickSize = Math.Clamp(sizePercent / 100.0, 0.4, 1.6);
+            _pickPicture = picture ?? "";
+        }
+
+        /// <summary>
+        /// Puts the pickaxe in the hand of an arm (arm hanging down, hand at (0, -12) in miner pixels), pointing forward
+        /// and up. A picture of the user's is drawn the same way: handle at the bottom left, head at the top right.
+        /// </summary>
+        static void AddPickaxe(Canvas arm, double u, double ox, double oy)
+        {
+            BitmapSource sprite = LoadToolPicture(_pickPicture) ?? PickaxeSprite(_pickMaterial);
+            double size = 16 * 0.62 * u * _pickSize, grip = size / 16;
+            var pick = new Image { Source = sprite, Stretch = Stretch.Fill, Width = size, Height = size };
+            RenderOptions.SetBitmapScalingMode(pick, BitmapScalingMode.NearestNeighbor);
+            Canvas.SetLeft(pick, ox - 3.5 * grip); Canvas.SetTop(pick, oy - 12.4 * u - 12.5 * grip); // grip pixel in the hand
+            arm.Children.Add(pick);
+        }
+
+        static string _toolPath; static DateTime _toolTime; static BitmapSource _tool;
+
+        static BitmapSource LoadToolPicture(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path) || !System.IO.File.Exists(path)) return null;
+            try
+            {
+                var time = System.IO.File.GetLastWriteTimeUtc(path);
+                if (path == _toolPath && time == _toolTime) return _tool;
+                _tool = ReadToolPicture(path, out _);
+                _toolPath = path; _toolTime = time;
+                return _tool;
+            }
+            catch (Exception ex) { Log.Error(ex, "Pickaxe picture"); return null; }
+        }
+
+        /// <summary>Checks a picture can be used as the tool (square-ish, not huge); <paramref name="problem"/> says why not.</summary>
+        public static bool IsToolPicture(string path, out string problem)
+        {
+            try { return ReadToolPicture(path, out problem) != null; }
+            catch (Exception ex) { problem = ex.Message; return false; }
+        }
+
+        static BitmapSource ReadToolPicture(string path, out string problem)
+        {
+            problem = null;
+            var img = new BitmapImage();
+            img.BeginInit();
+            img.CacheOption = BitmapCacheOption.OnLoad;
+            img.UriSource = new Uri(path);
+            img.EndInit();
+            img.Freeze();
+            int w = img.PixelWidth, h = img.PixelHeight;
+            if (w > 512 || h > 512 || Math.Abs(w - h) > Math.Max(w, h) / 4)
+            {
+                problem = $"That picture is {w}×{h}. Use a square picture up to 512×512 (like a 16×16 pixel-art tool), with the handle at the bottom left.";
+                return null;
+            }
+            return img;
+        }
+
+        static readonly Dictionary<string, BitmapSource> _sprites = new Dictionary<string, BitmapSource>();
+
+        static BitmapSource PickaxeSprite(string material)
+        {
+            lock (_sprites)
+            {
+                if (!_sprites.TryGetValue(material, out var s)) _sprites[material] = s = DrawPickaxe(material);
+                return s;
+            }
+        }
+
+        static BitmapSource DrawPickaxe(string material)
+        {
+            // The head's colours: highlight, main, shadow.
+            var (hi, mid, lo) = material switch
+            {
+                "Wood" => (0xFFC99A5Au, 0xFF9C6B32u, 0xFF6B4520u),
+                "Stone" => (0xFFAFAFAFu, 0xFF838383u, 0xFF5A5A5Au),
+                "Gold" => (0xFFFFF4A0u, 0xFFF2C832u, 0xFFB8860Bu),
+                "Diamond" => (0xFFD8FFFAu, 0xFF4FE3D6u, 0xFF1E9C94u),
+                _ => (0xFFE4EBF0u, 0xFFB3BDC6u, 0xFF7D868Eu),
+            };
             const int N = 16;
             var px = new uint[N * N];
             for (int y = 0; y < N; y++)
@@ -322,7 +412,7 @@ namespace MonitorDeck.UI
                     double dx = x + 0.5 - 5, dy = y + 0.5 - 10.5, d = Math.Sqrt(dx * dx + dy * dy);
                     double ang = Math.Atan2(dy, dx) * 180 / Math.PI;
                     if (d >= 8.9 && d <= 11.1 && ang >= -108 && ang <= 18)
-                        px[y * N + x] = d > 10.3 ? 0xFFE4EBF0u : d < 9.6 ? 0xFF7D868Eu : 0xFFB3BDC6u; // highlight, shadow, iron
+                        px[y * N + x] = d > 10.3 ? hi : d < 9.6 ? lo : mid;
                     // Handle: two pixels wide from bottom left up to the head.
                     else if (x + y >= 14 && x + y <= 15 && x >= 1 && x <= 10)
                         px[y * N + x] = x + y == 14 ? ((x % 3 == 0) ? 0xFF9A6634u : 0xFFB07A3Fu) : ((x % 3 == 1) ? 0xFF4A2E14u : 0xFF6E4520u); // wood with grain

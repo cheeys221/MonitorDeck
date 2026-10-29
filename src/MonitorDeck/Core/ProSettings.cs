@@ -72,6 +72,12 @@ namespace MonitorDeck.Core
         public int CloseSpeed { get; set; } = 100;
         /// <summary>A character skin picture (64×64 or 64×32) for the miner in the "Minecraft" close effect; empty = the built-in miner.</summary>
         public string MinerSkin { get; set; } = "";
+        /// <summary>The miner's pickaxe: Wood, Stone, Iron, Gold or Diamond.</summary>
+        public string PickaxeMaterial { get; set; } = "Iron";
+        /// <summary>Pickaxe size in percent.</summary>
+        public int PickaxeSize { get; set; } = 100;
+        /// <summary>A picture of the user's to use as the pickaxe (handle at the bottom left); empty = the built-in one.</summary>
+        public string PickaxePicture { get; set; } = "";
         /// <summary>Windows jiggle like jelly while you drag them.</summary>
         public bool WobblyWindows { get; set; }
         /// <summary>How much they jiggle, 0 (firm) to 100 (very).</summary>

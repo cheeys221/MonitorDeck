@@ -19,6 +19,7 @@ namespace MonitorDeck.UI
     public sealed partial class MinimizeEffects
     {
         string _minerSkin = "";
+        WindowLookSettings _look; // read when the miner appears, so settings changes apply straight away
 
         /// <summary>Uses a new skin file for the miner right away (empty = the built-in miner).</summary>
         public void SetMinerSkin(string path) => _minerSkin = path ?? "";
@@ -163,10 +164,7 @@ namespace MonitorDeck.UI
             Pic(fig, s.Head, -4, -32, 4, -24);
             Pic(Limb(-12, out frontLeg), s.FrontLeg, -2, -12, 2, 0);
             var fa = Limb(-22, out frontArm);
-            var pick = new Image { Source = PickaxeSprite(), Stretch = Stretch.Fill, Width = 16 * 0.9 * u, Height = 16 * 0.9 * u };
-            RenderOptions.SetBitmapScalingMode(pick, BitmapScalingMode.NearestNeighbor);
-            Canvas.SetLeft(pick, ox - 3.5 * 0.9 * u); Canvas.SetTop(pick, oy - 12.4 * u - 12.5 * 0.9 * u);
-            fa.Children.Add(pick);
+            AddPickaxe(fa, u, ox, oy);
             Pic(fa, s.FrontArm, -2, -24, 2, -12);
             flip = new ScaleTransform(1, 1, ox, 0);
             fig.RenderTransform = flip;

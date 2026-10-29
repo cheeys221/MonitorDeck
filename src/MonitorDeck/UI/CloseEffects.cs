@@ -57,6 +57,7 @@ namespace MonitorDeck.UI
             _closeStyle = CloseStyles.Contains(s?.CloseEffect) ? s.CloseEffect : "Off";
             _closeSpeed = Math.Clamp((s?.CloseSpeed ?? 100) / 100.0, 0.25, 4);
             _minerSkin = s?.MinerSkin ?? "";
+            _look = s;
             if (CloseOn) StartInputWatch();
             else
             {

@@ -1358,7 +1358,19 @@
                                     <Button Content="Choose skin…" Margin="12,0,0,0" Padding="14,4" Click="MinerSkinChoose_Click"/>
                                     <Button Content="Use built-in" Margin="8,0,0,0" Padding="14,4" Click="MinerSkinReset_Click"/>
                                 </StackPanel>
-                                <TextBlock Style="{StaticResource Sub}" Margin="0,6,0,0" Text="For the Minecraft effect: pick a character skin picture (64×64 or 64×32 .png) and the miner wears it. The pickaxe stays MonitorDeck's own."/>
+                                <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                    <TextBlock Text="Pickaxe" VerticalAlignment="Center" Width="100"/>
+                                    <ComboBox Width="110" SelectedItem="{Binding Pro.Windows.PickaxeMaterial}" ItemsSource="{Binding PickaxeMaterials, RelativeSource={RelativeSource AncestorType=Window}}"/>
+                                    <TextBlock x:Name="PickaxePictureLabel" Margin="12,0,0,0" Width="58" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                    <Button Content="Own picture…" Margin="12,0,0,0" Padding="14,4" Click="PickaxePicture_Click"/>
+                                    <Button Content="Built-in" Margin="8,0,0,0" Padding="14,4" Click="PickaxeReset_Click"/>
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                    <TextBlock Text="Pickaxe size" VerticalAlignment="Center" Width="100"/>
+                                    <Slider x:Name="PickaxeSizeSlider" Width="220" Minimum="40" Maximum="160" IsSnapToTickEnabled="True" TickFrequency="10" Value="{Binding Pro.Windows.PickaxeSize}" VerticalAlignment="Center"/>
+                                    <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" Text="{Binding Value, ElementName=PickaxeSizeSlider, StringFormat={}{0:0}%}"/>
+                                </StackPanel>
+                                <TextBlock Style="{StaticResource Sub}" Margin="0,6,0,0" Text="For the Minecraft effect: pick a character skin picture (64×64 or 64×32 .png) and the miner wears it. The pickaxe can be wood, stone, iron, gold or diamond, any size, or your own square picture of a tool (handle at the bottom left, head at the top right)."/>
                             </StackPanel>
                         </Border>
 

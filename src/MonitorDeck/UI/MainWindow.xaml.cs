@@ -56,6 +56,7 @@ namespace MonitorDeck.UI
             {
                 if (Content is FrameworkElement root) AnimateIn(root, 8);
                 ShowMinerSkin();
+                ShowPickaxe();
                 if (Nav.SelectedIndex < 0) Nav.SelectedIndex = 0; // keep a page that was asked for before the window finished loading
                 RefreshMonitors();
                 InitExtras();
@@ -101,6 +102,39 @@ namespace MonitorDeck.UI
             _engine.Save();
             ShowMinerSkin();
             SetStatus("Skin loaded. Pick the Minecraft close effect and press Try it to see it.");
+        }
+
+        public string[] PickaxeMaterials => MinimizeEffects.PickaxeMaterials;
+
+        void ShowPickaxe()
+        {
+            if (PickaxePictureLabel == null) return;
+            var path = _engine.Settings.Pro.Windows.PickaxePicture;
+            PickaxePictureLabel.Text = string.IsNullOrEmpty(path) || !System.IO.File.Exists(path) ? "" : "Own picture";
+        }
+
+        void PickaxePicture_Click(object sender, RoutedEventArgs e)
+        {
+            var file = PickFile(this, "Choose a tool picture", "Pictures|*.png;*.gif;*.bmp|All files|*.*");
+            if (file == null) return;
+            if (!MinimizeEffects.IsToolPicture(file, out var problem))
+            {
+                MessageBox.Show(this, problem ?? "That picture can't be used as the tool.", "MonitorDeck", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+            var copy = System.IO.Path.Combine(AppPaths.DataDir, "miner-tool" + System.IO.Path.GetExtension(file).ToLowerInvariant());
+            System.IO.File.Copy(file, copy, true);
+            _engine.Settings.Pro.Windows.PickaxePicture = copy;
+            _engine.Save();
+            ShowPickaxe();
+            SetStatus("Tool picture loaded. Press Try it with the Minecraft effect to see it.");
+        }
+
+        void PickaxeReset_Click(object sender, RoutedEventArgs e)
+        {
+            _engine.Settings.Pro.Windows.PickaxePicture = "";
+            _engine.Save();
+            ShowPickaxe();
         }
 
         void MinerSkinReset_Click(object sender, RoutedEventArgs e)
