@@ -53,6 +53,7 @@ namespace MonitorDeck.UI
                 double strength = _wobbliness;
                 bool maximized = Win32.IsZoomed(h);
                 EnsureThread();
+                UpdateHoles();
                 _fx.BeginInvoke(new Action(() => WobbleArm(h, rect, cursor, strength, maximized)));
             }
             catch (Exception ex) { Log.Error(ex, "Wobbly start"); }

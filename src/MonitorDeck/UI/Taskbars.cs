@@ -323,6 +323,15 @@ namespace MonitorDeck.UI
         /// Where a window's taskbar button is, preferring the bar on the window's own monitor (for animations that fly
         /// a window into its button). Null if no bar shows it.
         /// </summary>
+        /// <summary>Where the visible bars are on screen (pixels).</summary>
+        public List<RECT> BarRects()
+        {
+            var list = new List<RECT>();
+            foreach (var b in _bars)
+                if (b.Hwnd != IntPtr.Zero && Win32.IsWindowVisible(b.Hwnd) && Win32.GetWindowRect(b.Hwnd, out var r)) list.Add(r);
+            return list;
+        }
+
         public RECT? IconRectFor(IntPtr h)
         {
             var mon = Win32.MonitorFromWindow(h, Win32.MONITOR_DEFAULTTONEAREST);
@@ -1811,12 +1820,13 @@ namespace MonitorDeck.UI
                 AnimateScale(st, 1, 180, EaseOut);
                 _manager.HoverLeave();
             };
-            host.PreviewMouseLeftButtonDown += (s, e) => AnimateScale(st, 0.9, 90, EaseOut);
+            host.PreviewMouseLeftButtonDown += (s, e) => { _clicks = e.ClickCount; AnimateScale(st, 0.9, 90, EaseOut); };
             host.PreviewMouseLeftButtonUp += (s, e) => AnimateScale(st, 1, 260, Spring);
             host.MouseLeftButtonUp += (s, e) =>
             {
                 _manager.ClosePreview();
-                if (state.Windows.Count == 0) Launch(path);
+                if (_clicks >= 2) { if (state.Windows.Count > 0) MinimizeGroup(state.Windows); } // double-click: minimize (never a second launch)
+                else if (state.Windows.Count == 0) Launch(path);
                 else ClickGroup(state.Windows); // switch to it, minimize it, or cycle through its windows
                 e.Handled = true;
             };
@@ -2218,7 +2228,14 @@ namespace MonitorDeck.UI
 
             item.MouseEnter += (s, e) => _manager.HoverEnter(this, item, group);
             item.MouseLeave += (s, e) => _manager.HoverLeave();
-            item.MouseLeftButtonUp += (s, e) => { _manager.ClosePreview(); ClickGroup(group); e.Handled = true; };
+            item.PreviewMouseLeftButtonDown += (s, e) => _clicks = e.ClickCount;
+            item.MouseLeftButtonUp += (s, e) =>
+            {
+                _manager.ClosePreview();
+                if (_clicks >= 2) MinimizeGroup(group); // double-click: minimize its window(s)
+                else ClickGroup(group);
+                e.Handled = true;
+            };
             item.MouseDown += (s, e) =>
             {
                 if (e.ChangedButton != MouseButton.Middle) return;
@@ -2250,6 +2267,21 @@ namespace MonitorDeck.UI
             // Several windows of one app: cycle through them.
             int i = group.IndexOf(fg);
             ActivateAnimated(group[(i + 1) % group.Count]);
+        }
+
+        int _clicks; // click count of the last press on a button (2 = double-click)
+
+        /// <summary>
+        /// Double-click on a button: minimize its window(s). The first click of the double-click may already have
+        /// started bringing a minimized window back; that's called off so it ends up minimized either way.
+        /// </summary>
+        void MinimizeGroup(List<IntPtr> group)
+        {
+            foreach (var w in group)
+            {
+                _manager.Engine.MinimizeFx?.CancelRestore(w);
+                if (!Win32.IsIconic(w)) Win32.ShowWindow(w, Win32.SW_MINIMIZE);
+            }
         }
 
         /// <summary>Brings a window forward; a minimized one flies out of its button first (if a minimize animation is on).</summary>

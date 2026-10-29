@@ -71,6 +71,28 @@ namespace MonitorDeck.UI
             ConfigureWobbly(s);
         }
 
+        /// <summary>
+        /// The overlay leaves a hole over each taskbar, so the bars stay clickable while an animation plays (the
+        /// overlay belongs to another thread, so Windows won't pass clicks through it to them).
+        /// </summary>
+        void UpdateHoles()
+        {
+            try { _overlay?.SetHoles(_engine.Taskbars.BarRects().ToArray()); } catch { }
+        }
+
+        /// <summary>Calls off a restore animation that's playing for this window (it stays minimized).</summary>
+        public void CancelRestore(IntPtr h)
+        {
+            _fx?.BeginInvoke(new Action(() =>
+            {
+                foreach (var a in _anims.Where(x => x.Source == h && x.Restoring && !x.Cancelled).ToList())
+                {
+                    a.Cancelled = true;
+                    Finish(a);
+                }
+            }));
+        }
+
         /// <summary>A window closed: drop its picture.</summary>
         public void Forget(IntPtr h)
         {
@@ -148,6 +170,7 @@ namespace MonitorDeck.UI
             public IntPtr Source;
             public string Style;
             public bool Restoring;            // plays backwards, then brings the window back
+            public bool Cancelled;            // a restore that was called off (double-click): the window stays minimized
             public RECT From, To;             // From: the window (full rect, incl. invisible borders); To: the taskbar button
             public RECT Visible;              // the window's visible part (what Genie bends)
             public int SrcW, SrcH;
@@ -172,6 +195,7 @@ namespace MonitorDeck.UI
                 var target = TargetRect(h);
                 var style = _style;
                 EnsureThread();
+                UpdateHoles();
                 lock (_lock) { _running++; _lastStart = DateTime.UtcNow; }
                 _fx.BeginInvoke(new Action(() => Start(h, style, target, restoring: false)));
             }
@@ -190,6 +214,7 @@ namespace MonitorDeck.UI
                 var target = TargetRect(h);
                 var style = _style;
                 EnsureThread();
+                UpdateHoles();
                 lock (_lock)
                 {
                     if (_anims.Any(a => a.Source == h)) return true; // already on its way
@@ -402,7 +427,7 @@ namespace MonitorDeck.UI
             }
 #endif
             _anims.Remove(a);
-            if (a.Restoring)
+            if (a.Restoring && !a.Cancelled)
             {
                 // Bring the window back first, then clear the animation a moment later, so there's no gap in between.
                 _ui.BeginInvoke(new Action(() => WindowUtil.Activate(a.Source)));
@@ -674,7 +699,33 @@ namespace MonitorDeck.UI
                     _camera.Position = new Point3D(r.Width / 2.0, -r.Height / 2.0, 10);
                     UpdateLayout();
                 }
+                ApplyHoles();
                 return moved;
+            }
+
+            RECT[] _holes = Array.Empty<RECT>();
+
+            [DllImport("user32.dll")] static extern int SetWindowRgn(IntPtr hwnd, IntPtr region, bool redraw);
+            [DllImport("gdi32.dll")] static extern IntPtr CreateRectRgn(int l, int t, int r, int b);
+            [DllImport("gdi32.dll")] static extern int CombineRgn(IntPtr dest, IntPtr a, IntPtr b, int mode);
+            [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr o);
+
+            /// <summary>Areas (screen pixels) the overlay must leave uncovered: the taskbars.</summary>
+            public void SetHoles(RECT[] holes)
+            {
+                Dispatcher.BeginInvoke(new Action(() => { _holes = holes ?? Array.Empty<RECT>(); if (Win32.IsWindowVisible(Hwnd)) ApplyHoles(); }));
+            }
+
+            void ApplyHoles()
+            {
+                var rgn = CreateRectRgn(0, 0, _area.Width, _area.Height);
+                foreach (var h in _holes)
+                {
+                    var hole = CreateRectRgn(h.Left - _area.Left, h.Top - _area.Top, h.Right - _area.Left, h.Bottom - _area.Top);
+                    CombineRgn(rgn, rgn, hole, 4); // RGN_DIFF
+                    DeleteObject(hole);
+                }
+                SetWindowRgn(Hwnd, rgn, true); // Windows owns the region from here
             }
 
             public MeshView AddMesh(BitmapSource picture)
