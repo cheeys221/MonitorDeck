@@ -34,7 +34,10 @@ namespace MonitorDeck.UI
         /// </summary>
         public static bool JustClosed(object key)
         {
-            bool yes = key != null && Equals(key, _key) && _byPress && (DateTime.UtcNow - _at).TotalMilliseconds < 1500;
+            // Some pop-ups close as the press goes down (button still held), others as it's let go, a moment
+            // before the button's own click runs: count either.
+            double ms = (DateTime.UtcNow - _at).TotalMilliseconds;
+            bool yes = key != null && Equals(key, _key) && (_byPress ? ms < 1500 : ms < 350);
             if (yes) _key = null;
             return yes;
         }

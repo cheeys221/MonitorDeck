@@ -497,6 +497,7 @@ namespace MonitorDeck.UI
         readonly DispatcherTimer _statusTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
         readonly StackPanel _trayInline = new StackPanel();
         Border _chevron;
+        bool _trayOpenAtPress;
         Popup _trayFlyout;
         List<IntPtr> _lastWindows = new List<IntPtr>();
         IntPtr _lastForeground;
@@ -669,6 +670,8 @@ namespace MonitorDeck.UI
                 string chevron = _s.Edge switch { "Top" => "", "Left" => "", "Right" => "", _ => "" };
                 _chevron = MakeHoverHost(Glyph(chevron, 11, TextBrush), "Show hidden icons", ToggleTrayFlyout);
                 if (Vertical) _chevron.Height = 30; else _chevron.Width = 30;
+                // Note at the press whether the list is open: it closes itself on this same click, before ^ hears it.
+                _chevron.PreviewMouseLeftButtonDown += (s, e) => _trayOpenAtPress = _trayFlyout?.IsOpen == true;
                 DockPanel.SetDock(_chevron, tail);
                 dock.Children.Add(_chevron);
             }
@@ -1565,8 +1568,10 @@ namespace MonitorDeck.UI
                 _trayFlyout.Opened += (s, e) => { _menuOpen = true; Menus.MakeGlass(_trayFlyout.Child); };
                 _trayFlyout.Closed += (s, e) => { _menuOpen = false; PopupToggle.Closed(_chevron); };
             }
+            bool openAtPress = _trayOpenAtPress;
+            _trayOpenAtPress = false;
             if (_trayFlyout.IsOpen) { _trayFlyout.IsOpen = false; return; }
-            if (PopupToggle.JustClosed(_chevron)) return;
+            if (PopupToggle.JustClosed(_chevron) || openAtPress) return; // this click is the one that closed it
             FillTrayFlyout();
             _trayFlyout.IsOpen = true;
         }
