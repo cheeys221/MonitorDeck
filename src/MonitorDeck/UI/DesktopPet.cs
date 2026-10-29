@@ -14,37 +14,49 @@ using MonitorDeck.Native;
 namespace MonitorDeck.UI
 {
     /// <summary>
-    /// The desktop cat: a small see-through window that follows the cat around (on its own thread), drawn fresh each
-    /// frame from <see cref="CatBrain"/>. Its empty parts let clicks through; the cat itself can be clicked (it
-    /// purrs), picked up and thrown. When it swats a window, that window really gets nudged a little.
+    /// The desktop pets: each one a small see-through window that follows its pet around (all on one thread of their
+    /// own), drawn fresh each frame from its <see cref="CatBrain"/>. Their empty parts let clicks through; a pet itself
+    /// can be clicked (it's happy), picked up and thrown. Only one pet at a time gets to run off with the pointer.
     /// </summary>
     public sealed class DesktopPet : IDisposable
     {
+        sealed class Pet
+        {
+            public string Id;
+            public CatBrain Brain;
+            public PetWindow Win;
+            public string Voice = "Cat";
+            public double Size = 1;
+        }
+
         Thread _thread;
         Dispatcher _d;
-        CatBrain _cat;
-        PetWindow _win;
+        readonly List<Pet> _pets = new List<Pet>();
         DispatcherTimer _worldTimer;
         bool _running;
-        double _last, _sizeSetting = 1;
+        double _last;
         CatSounds _sounds;
         CatCamera _camera;
+        bool _watching;
+        // The pointer (there's only one, so this is shared by all the pets).
         double _still, _struggle;
         POINT _lastCur;
         Point? _lastSet;
+        Pet _holder;
         bool _leftWasDown;
         Vector _lastPull;
         readonly List<double> _reversals = new List<double>();
 
-        /// <summary>Starts or stops the camera watcher (only while the cat is shown and the setting is on).</summary>
+        /// <summary>Starts or stops the camera watcher (only while pets are shown and the setting is on).</summary>
         void SetCamera(bool on)
         {
-            if (_cat != null) _cat.Watching = on;
+            _watching = on;
+            foreach (var p in _pets) p.Brain.Watching = on;
             if (on && _camera == null)
             {
                 var cam = new CatCamera();
                 _camera = cam;
-                cam.Seen += (here, x, size) => _d?.BeginInvoke(new Action(() => { if (_camera == cam) _cat?.See(here, x, size); }));
+                cam.Seen += (here, x, size) => _d?.BeginInvoke(new Action(() => { if (_camera == cam) foreach (var p in _pets) p.Brain.See(here, x, size); }));
                 System.Threading.Tasks.Task.Run(async () =>
                 {
                     await cam.StartAsync();
@@ -55,37 +67,64 @@ namespace MonitorDeck.UI
             {
                 _camera.Dispose();
                 _camera = null;
-                if (_cat != null) _cat.PersonHere = false;
+                foreach (var p in _pets) p.Brain.PersonHere = false;
             }
         }
 
         public void Configure(PetSettings s)
         {
-            if (s == null || !s.Enabled) { Stop(); return; }
-            double size = s.Size / 100.0, activity = s.Activity / 100.0, volume = s.Volume / 100.0;
-            bool swat = s.SwatWindows, sounds = s.Sounds, camera = s.UseCamera, play = s.PlayWithPointer;
+            if (s == null || !s.Enabled || s.Pets == null || !s.Pets.Any(p => p.Show)) { Stop(); return; }
+            double volume = s.Volume / 100.0;
+            bool sounds = s.Sounds, camera = s.UseCamera;
+            // A copy of what each shown pet should be (the settings object belongs to the main thread).
+            var wanted = s.Pets.Where(p => p.Show).Select(p => (p.Id, Kind: Enum.TryParse<PetKind>(p.Species, out var k) ? k : PetKind.Cat,
+                Look: PetLook.For(Enum.TryParse<PetKind>(p.Species, out var k2) ? k2 : PetKind.Cat, p.Skin, p.Fur, p.Belly, p.Pattern, p.Pattern2, p.Marking, p.Eyes),
+                p.Picture, p.Voice, Size: p.Size / 100.0, Activity: p.Activity / 100.0, p.SwatWindows, p.PlayWithPointer)).ToList();
             EnsureThread();
             _d.BeginInvoke(new Action(() =>
             {
-                _sizeSetting = size;
                 _sounds ??= new CatSounds();
                 _sounds.On = sounds;
                 _sounds.Volume = volume;
-                if (_cat == null)
+                // Pets that were removed or hidden go away; new ones drop in; the rest are updated in place.
+                foreach (var gone in _pets.Where(p => wanted.All(w => w.Id != p.Id)).ToList())
                 {
-                    _cat = new CatBrain();
-                    var mon = Monitors.GetAll().First(m => m.IsPrimary);
-                    _cat.X = mon.WorkArea.Left + mon.WorkArea.Width * 0.3;
-                    _cat.Y = mon.WorkArea.Top + 40; // drops in from above
-                    _cat.Nudge = NudgeWindow;
-                    _cat.Sound = what => _sounds?.Play(what);
+                    if (_holder == gone) { gone.Brain.LetGo(); _holder = null; _lastSet = null; }
+                    _sounds.StopPurr(gone.Id);
+                    gone.Win.Close();
+                    _pets.Remove(gone);
                 }
-                _cat.Activity = activity;
-                _cat.MaySwat = swat;
-                _cat.MayPlay = play;
-                if (!play) _cat.LetGo();
+                var mon = Monitors.GetAll().First(m => m.IsPrimary);
+                int n = 0;
+                foreach (var w in wanted)
+                {
+                    var pet = _pets.FirstOrDefault(p => p.Id == w.Id);
+                    if (pet == null)
+                    {
+                        var brain = new CatBrain();
+                        brain.X = mon.WorkArea.Left + mon.WorkArea.Width * (0.2 + 0.15 * (_pets.Count % 5));
+                        brain.Y = mon.WorkArea.Top + 40; // drops in from above
+                        pet = new Pet { Id = w.Id, Brain = brain };
+                        var self = pet;
+                        brain.Nudge = NudgeWindow;
+                        brain.Sound = what => _sounds?.Play(what, self.Voice, self.Id);
+                        pet.Win = new PetWindow(brain);
+                        _pets.Add(pet);
+                        pet.Win.Open();
+                    }
+                    if (pet.Brain.Kind != w.Kind) pet.Brain.Kind = w.Kind;
+                    pet.Brain.Look = w.Look;
+                    pet.Brain.Picture = w.Picture;
+                    pet.Brain.Activity = w.Activity;
+                    pet.Brain.MaySwat = w.SwatWindows;
+                    pet.Brain.MayPlay = w.PlayWithPointer;
+                    pet.Brain.Watching = camera;
+                    if (!w.PlayWithPointer && _holder == pet) { pet.Brain.LetGo(); _holder = null; _lastSet = null; }
+                    pet.Voice = w.Voice;
+                    pet.Size = w.Size;
+                    n++;
+                }
                 SetCamera(camera);
-                if (_win == null) { _win = new PetWindow(_cat); _win.Open(); }
                 if (!_running)
                 {
                     _running = true;
@@ -109,7 +148,7 @@ namespace MonitorDeck.UI
                 ready.Set();
                 Dispatcher.Run();
             })
-            { IsBackground = true, Name = "MonitorDeck pet" };
+            { IsBackground = true, Name = "MonitorDeck pets" };
             _thread.SetApartmentState(ApartmentState.STA);
             _thread.Start();
             ready.Wait(3000);
@@ -122,13 +161,13 @@ namespace MonitorDeck.UI
                 if (_running) CompositionTarget.Rendering -= OnFrame;
                 _running = false;
                 _worldTimer?.Stop();
-                _win?.Close();
-                _win = null;
-                _cat = null;
+                foreach (var p in _pets) p.Win.Close();
+                _pets.Clear();
                 SetCamera(false);
                 _sounds?.Dispose();
                 _sounds = null;
                 _lastSet = null;
+                _holder = null;
             }));
         }
 
@@ -141,7 +180,7 @@ namespace MonitorDeck.UI
 
         void OnFrame(object sender, EventArgs e)
         {
-            if (_cat == null || _win == null) return;
+            if (_pets.Count == 0) return;
             double now = e is RenderingEventArgs re ? re.RenderingTime.TotalSeconds : 0;
             double dt = _last == 0 ? 1 / 60.0 : now - _last;
             if (dt < 1 / 65.0) return;
@@ -151,28 +190,35 @@ namespace MonitorDeck.UI
                 Win32.GetCursorPos(out var cur);
                 bool left = (Win32.GetAsyncKeyState(0x01) & 0x8000) != 0;
                 bool button = left || (Win32.GetAsyncKeyState(0x02) & 0x8000) != 0;
-                // Picking the cat up: a press on it starts the drag even if the click didn't reach its (moving) window,
-                // and letting go of the button always ends it.
-                if (left && !_leftWasDown && !_win.Dragging && _lastSet == null && _win.IsOnCat(cur)) _win.BeginDrag();
-                if (!left && _win.Dragging) _win.EndDrag();
+                var dragging = _pets.FirstOrDefault(p => p.Win.Dragging);
+                // Picking a pet up: a press on it starts the drag even if the click didn't reach its (moving) window,
+                // and letting go of the button always ends it. The front-most pet under the pointer is the one picked up.
+                if (left && !_leftWasDown && dragging == null && _lastSet == null)
+                {
+                    var hit = _pets.LastOrDefault(p => p.Win.IsOnCat(cur));
+                    if (hit != null) { hit.Win.BeginDrag(); dragging = hit; }
+                }
+                if (!left) foreach (var p in _pets.Where(p => p.Win.Dragging)) p.Win.EndDrag();
                 _leftWasDown = left;
-                // The pointer in the cat's paws: a tug-of-war. Each frame the cat pulls it back; the person has to shake it
+
+                // The pointer in a pet's paws: a tug-of-war. Each frame it pulls it back; the person has to shake it
                 // back and forth hard for a moment to get it free (Esc always frees it).
-                if (_lastSet is Point set)
+                if (_lastSet is Point set && _holder != null)
                 {
                     var off = new Vector(cur.X - set.X, cur.Y - set.Y);
                     _struggle *= Math.Exp(-dt * 1.4);
                     if (off.Length > 2)
                     {
                         _struggle += off.Length;
-                        if (off.Length > 6 && _lastPull.Length > 6 && off * _lastPull < 0) _reversals.Add(_cat.Clock); // changed direction
+                        if (off.Length > 6 && _lastPull.Length > 6 && off * _lastPull < 0) _reversals.Add(now);
                         _lastPull = off;
                     }
-                    _reversals.RemoveAll(t => _cat.Clock - t > 1.5);
+                    _reversals.RemoveAll(t => now - t > 1.5);
                     bool escape = (Win32.GetAsyncKeyState(0x1B) & 0x8000) != 0;
-                    if ((_struggle > 900 && _reversals.Count >= 3) || escape || _cat.T > 8)
+                    if ((_struggle > 900 && _reversals.Count >= 3) || escape || _holder.Brain.T > 8)
                     {
-                        _cat.LetGo();
+                        _holder.Brain.LetGo();
+                        _holder = null;
                         _lastSet = null;
                         _still = 0;
                         _struggle = 0;
@@ -180,63 +226,81 @@ namespace MonitorDeck.UI
                     }
                 }
                 else { _struggle = 0; _reversals.Clear(); _lastPull = default; }
-                // How long the pointer has been still (moves the cat makes don't count); it won't hunt while a button's held.
+                // How long the pointer has been still (moves a pet makes don't count); nobody hunts while a button's held.
                 bool moved = Math.Abs(cur.X - _lastCur.X) + Math.Abs(cur.Y - _lastCur.Y) > 1 && _lastSet == null;
                 _still = moved || button ? 0 : _still + dt;
                 _lastCur = cur;
-                _cat.CursorStill = _still;
-                // Looking: at the pointer, or at the person in front of the screen when the pointer's been left alone.
-                if (_cat.PersonHere && _still > 3 && _cat.Hold == null)
+
+                foreach (var pet in _pets)
                 {
-                    _cat.LookX = _cat.X + _cat.PersonX * 400 * _cat.Scale;
-                    _cat.LookY = _cat.Y - 60 * _cat.Scale;
+                    var b = pet.Brain;
+                    // Only one pet hunts the pointer at a time.
+                    b.CursorStill = _holder == null || _holder == pet ? _still : 0;
+                    if (b.PersonHere && _still > 3 && b.Hold == null)
+                    {
+                        b.LookX = b.X + b.PersonX * 400 * b.Scale;
+                        b.LookY = b.Y - 60 * b.Scale;
+                    }
+                    else { b.LookX = cur.X; b.LookY = cur.Y; }
+                    if (pet.Win.Dragging) b.HoldAt(cur.X, cur.Y);
+                    b.Step(dt);
+                    if (b.Hold != null && _holder == null && !pet.Win.Dragging) _holder = pet; // it just caught the pointer
+                    if (b.Hold != null && _holder != pet) b.LetGo(quietly: true);   // someone else already has it
                 }
-                else { _cat.LookX = cur.X; _cat.LookY = cur.Y; }
-                if (_win.Dragging) _cat.HoldAt(cur.X, cur.Y);
-                _cat.Step(dt);
-                if (_cat.Hold is Point h && !_win.Dragging)
+                if (_holder != null && _holder.Brain.Hold is Point h && !_holder.Win.Dragging)
                 {
                     Win32.SetCursorPos((int)Math.Round(h.X), (int)Math.Round(h.Y));
                     _lastSet = new Point(Math.Round(h.X), Math.Round(h.Y));
                     _lastCur = new POINT { X = (int)_lastSet.Value.X, Y = (int)_lastSet.Value.Y };
                 }
-                else _lastSet = null;
-                // On a window (or climbing one): sit just above it, so windows in front of it cover the cat too.
-                // On a taskbar, the ground, in the air, in your hand or hunting: on top of everything.
-                var zKey = _win.Dragging || _cat.Hold != null ? null : _cat.ZKey;
-                var under = KeyHandle(zKey);
-                _win.StackAbove(under != IntPtr.Zero && !WindowUtil.IsOwn(under) ? under : IntPtr.Zero);
-                _win.Follow();
+                else { _lastSet = null; _holder = null; }
+
+                foreach (var pet in _pets)
+                {
+                    // On a window (or climbing one): just above it, so windows in front of it cover the pet too.
+                    // On a taskbar, the ground, in the air, in your hand or hunting: on top of everything.
+                    var zKey = pet.Win.Dragging || pet.Brain.Hold != null ? null : pet.Brain.ZKey;
+                    var under = KeyHandle(zKey);
+                    pet.Win.StackAbove(under != IntPtr.Zero && !WindowUtil.IsOwn(under) ? under : IntPtr.Zero);
+                    pet.Win.Follow();
+                }
             }
             catch (Exception ex) { Log.Error(ex, "Pet frame"); }
         }
 
-        /// <summary>Where it can walk: the window tops, taskbars and screen bottoms the weather uses, refreshed 20 times a second.</summary>
+        /// <summary>Where the pets can walk: the window tops, taskbars and screen bottoms the weather uses, refreshed 20 times a second.</summary>
         void RefreshWorld()
         {
-            if (_cat == null) return;
+            if (_pets.Count == 0) return;
             var mons = Monitors.GetAll();
             var (wins, bars) = Weather.ScanWindows();
-            _cat.Screens = mons.Select(m => m.Bounds).ToList();
-            _cat.Surfaces = Weather.BuildSurfaces(wins, bars, new List<RECT>(), mons.Select(m => (m.Bounds, m.WorkArea)).ToList());
-            _cat.Windows = wins.Select(w =>
+            var screens = mons.Select(m => m.Bounds).ToList();
+            var surfaces = Weather.BuildSurfaces(wins, bars, new List<RECT>(), mons.Select(m => (m.Bounds, m.WorkArea)).ToList());
+            var windows = wins.Select(w =>
             {
                 var h = KeyHandle(w.Key);
                 bool nudge = h != IntPtr.Zero && !WindowUtil.IsOwn(h) && !Win32.IsZoomed(h) && WindowUtil.IsAppWindow(h);
                 return (w.Key, w.R, nudge);
             }).ToList();
-            _cat.Resync();
-            // Size follows the screen's scale where the cat is.
-            var mon = Monitors.FromPoint((int)_cat.X, (int)Math.Max(_cat.Y - 10, mons.Min(m => m.Bounds.Top)));
-            _cat.Scale = _sizeSetting * Win32.ScaleForMonitor(Win32.MonitorFromPoint(new POINT { X = (int)_cat.X, Y = (int)_cat.Y - 10 }, Win32.MONITOR_DEFAULTTONEAREST));
-            // Out of the way of a full-screen game or video.
             var full = Weather.FullScreenFrame();
-            _win.Hide(full.Width > 0 && mon.Bounds.Left >= full.Left && mon.Bounds.Right <= full.Right && mon.Bounds.Top >= full.Top && mon.Bounds.Bottom <= full.Bottom && !_win.Dragging);
+            foreach (var pet in _pets)
+            {
+                var b = pet.Brain;
+                b.Screens = screens;
+                b.Surfaces = surfaces;
+                b.Windows = windows;
+                b.Resync();
+                // Size follows the screen's scale where the pet is.
+                var mon = Monitors.FromPoint((int)b.X, (int)Math.Max(b.Y - 10, mons.Min(m => m.Bounds.Top)));
+                b.Scale = pet.Size * Win32.ScaleForMonitor(Win32.MonitorFromPoint(new POINT { X = (int)b.X, Y = (int)b.Y - 10 }, Win32.MONITOR_DEFAULTTONEAREST));
+                // Out of the way of a full-screen game or video.
+                pet.Win.Hide(full.Width > 0 && mon.Bounds.Left >= full.Left && mon.Bounds.Right <= full.Right && mon.Bounds.Top >= full.Top && mon.Bounds.Bottom <= full.Bottom && !pet.Win.Dragging);
+            }
         }
 
         static IntPtr KeyHandle(string key) => key != null && key.StartsWith("w:") && long.TryParse(key.Substring(2), out var v) ? new IntPtr(v) : IntPtr.Zero;
 
-        /// <summary>The cat smacked a window: it slides over a few pixels (eased over a few frames).</summary>
+        /// <summary>A pet smacked a window: it slides over a few pixels (eased over a few frames).</summary>
         void NudgeWindow(string key, int dx, int dy)
         {
             var h = KeyHandle(key);
@@ -376,7 +440,7 @@ namespace MonitorDeck.UI
             public void Follow()
             {
                 if (_hwnd == IntPtr.Zero) return;
-                var origin = CatArt.CanvasOrigin(_cat.Scale, out double cw, out double ch);
+                var origin = PetArt.CanvasOrigin(_cat.Scale, out double cw, out double ch);
                 int w = (int)cw, h = (int)ch;
                 int x = (int)Math.Round(_cat.X - origin.X), y = (int)Math.Round(_cat.Y - origin.Y);
                 if (x != _px || y != _py || w != _w || h != _h || _sw++ % 120 == 0)
@@ -402,7 +466,7 @@ namespace MonitorDeck.UI
             protected override void OnRender(DrawingContext dc)
             {
                 // A barely-there backing over the cat's body, so the whole cat can be grabbed (not just its painted pixels).
-                CatArt.Draw(dc, _cat, Origin);
+                PetArt.Draw(dc, _cat, Origin);
             }
         }
     }

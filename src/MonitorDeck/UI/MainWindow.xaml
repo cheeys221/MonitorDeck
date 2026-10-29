@@ -1569,30 +1569,99 @@
 
                         <Border Style="{StaticResource Card}">
                             <StackPanel>
-                                <TextBlock Text="Desktop pet" Style="{StaticResource H2}"/>
-                                <TextBlock Style="{StaticResource Sub}" Text="A little black cat that lives on your desktop. It walks along the taskbar and the tops of windows, sits, grooms, stretches and curls up for naps; it jumps from window to window, climbs up the sides of tall ones, and now and then walks up to a window and smacks it, nudging it over a little. Its eyes follow your pointer. Click it to pet it, or pick it up and throw it — it lands on its feet."/>
-                                <CheckBox Content="Show the cat" IsChecked="{Binding Pro.Pet.Enabled}"/>
-                                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-                                    <TextBlock Text="Size" VerticalAlignment="Center" Width="80"/>
-                                    <Slider x:Name="PetSizeSlider" Width="220" Minimum="50" Maximum="250" IsSnapToTickEnabled="True" TickFrequency="10" Value="{Binding Pro.Pet.Size}" VerticalAlignment="Center"/>
-                                    <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" Text="{Binding Value, ElementName=PetSizeSlider, StringFormat={}{0:0}%}"/>
-                                </StackPanel>
-                                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-                                    <TextBlock Text="Energy" VerticalAlignment="Center" Width="80"/>
-                                    <Slider x:Name="PetActivitySlider" Width="220" Minimum="0" Maximum="100" IsSnapToTickEnabled="True" TickFrequency="5" Value="{Binding Pro.Pet.Activity}" VerticalAlignment="Center"/>
-                                    <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" Text="{Binding Value, ElementName=PetActivitySlider, StringFormat={}{0:0}%}"/>
-                                </StackPanel>
-                                <CheckBox Content="Let it swat windows (nudges them a few pixels)" IsChecked="{Binding Pro.Pet.SwatWindows}" Margin="0,8,0,0"/>
-                                <CheckBox Content="Let it hunt my pointer (stalks it, pounces, bunny-kicks it and carries it off — move the mouse and it lets go)" IsChecked="{Binding Pro.Pet.PlayWithPointer}"/>
-                                <CheckBox Content="Meows, chirps and purrs" IsChecked="{Binding Pro.Pet.Sounds}"/>
+                                <TextBlock Text="Desktop pets" Style="{StaticResource H2}"/>
+                                <TextBlock Style="{StaticResource Sub}" Text="Little animals that live on your desktop — as many as you like at once. They walk along the taskbar and the tops of windows, sit, groom and nap, jump from window to window and climb tall ones. Cats swat windows and nudge them over; chinchillas leap huge distances and do happy &quot;popcorn&quot; hops; hamsters scurry about. Click one to pet it, or pick it up and throw it. Make your own with any colors, or use any picture as a pet."/>
+                                <CheckBox Content="Show desktop pets" IsChecked="{Binding Pro.Pet.Enabled}"/>
+                                <Grid Margin="0,10,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="260"/>
+                                        <ColumnDefinition Width="18"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="Your pets" Style="{StaticResource Label}" Margin="0,0,0,4"/>
+                                        <ListBox x:Name="PetList" ItemsSource="{Binding Pro.Pet.Pets}" DisplayMemberPath="Label" MinHeight="130" MaxHeight="260" SelectionChanged="PetList_Changed"/>
+                                        <WrapPanel Margin="0,8,0,0">
+                                            <Button Content="+ Cat" Tag="Cat" Click="PetAdd_Click" Margin="0,0,6,6"/>
+                                            <Button Content="+ Chinchilla" Tag="Chinchilla" Click="PetAdd_Click" Margin="0,0,6,6"/>
+                                            <Button Content="+ Hamster" Tag="Hamster" Click="PetAdd_Click" Margin="0,0,6,6"/>
+                                            <Button Content="+ Picture pet…" Tag="Picture" Click="PetAdd_Click" Margin="0,0,6,6"/>
+                                        </WrapPanel>
+                                        <WrapPanel>
+                                            <Button Content="Remove" Click="PetRemove_Click" Margin="0,0,6,6"/>
+                                            <Button Content="Export…" ToolTip="Save this pet to a file you can share" Click="PetExport_Click" Margin="0,0,6,6"/>
+                                            <Button Content="Import…" ToolTip="Add a pet from a .mdpet file" Click="PetImport_Click" Margin="0,0,6,6"/>
+                                        </WrapPanel>
+                                    </StackPanel>
+                                    <Grid x:Name="PetEditor" Grid.Column="2">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="150"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="Name" VerticalAlignment="Center" Width="70"/>
+                                                <TextBox Width="190" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}"/>
+                                            </StackPanel>
+                                            <CheckBox Content="Show this pet" IsChecked="{Binding Show}" Margin="0,6,0,0"/>
+                                            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                                <TextBlock Text="Kind" VerticalAlignment="Center" Width="70"/>
+                                                <ComboBox x:Name="PetKindPicker" Width="190" ItemsSource="{Binding PetKinds, RelativeSource={RelativeSource AncestorType=Window}}" SelectedItem="{Binding Species}" SelectionChanged="PetLook_Changed"/>
+                                            </StackPanel>
+                                            <StackPanel x:Name="PetSkinRow" Orientation="Horizontal" Margin="0,8,0,0">
+                                                <TextBlock Text="Skin" VerticalAlignment="Center" Width="70"/>
+                                                <ComboBox x:Name="PetSkinPicker" Width="190" SelectedItem="{Binding Skin}" SelectionChanged="PetLook_Changed"/>
+                                            </StackPanel>
+                                            <StackPanel x:Name="PetCustomColors" Margin="70,8,0,0">
+                                                <TextBlock Style="{StaticResource Sub}" Text="Your own colors (click a swatch to pick one):" Margin="0,0,0,4"/>
+                                                <WrapPanel>
+                                                    <StackPanel Orientation="Horizontal" Margin="0,0,12,6"><TextBlock Text="Fur" VerticalAlignment="Center" Width="62"/><Border Style="{StaticResource ColorSwatch}" Background="{Binding Fur}"/><TextBox Width="76" Text="{Binding Fur}" LostFocus="PetLook_Changed"/></StackPanel>
+                                                    <StackPanel Orientation="Horizontal" Margin="0,0,12,6"><TextBlock Text="Belly" VerticalAlignment="Center" Width="62"/><Border Style="{StaticResource ColorSwatch}" Background="{Binding Belly}"/><TextBox Width="76" Text="{Binding Belly}" LostFocus="PetLook_Changed"/></StackPanel>
+                                                    <StackPanel Orientation="Horizontal" Margin="0,0,12,6"><TextBlock Text="Markings" VerticalAlignment="Center" Width="62"/><Border Style="{StaticResource ColorSwatch}" Background="{Binding Pattern}"/><TextBox Width="76" Text="{Binding Pattern}" LostFocus="PetLook_Changed"/></StackPanel>
+                                                    <StackPanel Orientation="Horizontal" Margin="0,0,12,6"><TextBlock Text="2nd patch" VerticalAlignment="Center" Width="62"/><Border Style="{StaticResource ColorSwatch}" Background="{Binding Pattern2}"/><TextBox Width="76" Text="{Binding Pattern2}" LostFocus="PetLook_Changed"/></StackPanel>
+                                                    <StackPanel Orientation="Horizontal" Margin="0,0,12,6"><TextBlock Text="Eyes" VerticalAlignment="Center" Width="62"/><Border Style="{StaticResource ColorSwatch}" Background="{Binding Eyes}"/><TextBox Width="76" Text="{Binding Eyes}" LostFocus="PetLook_Changed"/></StackPanel>
+                                                </WrapPanel>
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Text="Pattern" VerticalAlignment="Center" Width="62"/>
+                                                    <ComboBox Width="140" ItemsSource="{Binding PetMarkings, RelativeSource={RelativeSource AncestorType=Window}}" SelectedItem="{Binding Marking}" SelectionChanged="PetLook_Changed"/>
+                                                </StackPanel>
+                                            </StackPanel>
+                                            <StackPanel x:Name="PetPictureRow" Orientation="Horizontal" Margin="0,8,0,0">
+                                                <TextBlock Text="Picture" VerticalAlignment="Center" Width="70"/>
+                                                <Button Content="Choose picture…" Click="PetPicture_Click"/>
+                                                <TextBlock Style="{StaticResource Sub}" Margin="10,0,0,0" VerticalAlignment="Center" Text="A PNG with a see-through background looks best; draw it facing right."/>
+                                            </StackPanel>
+                                            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                                <TextBlock Text="Voice" VerticalAlignment="Center" Width="70"/>
+                                                <ComboBox Width="190" ItemsSource="{Binding PetVoices, RelativeSource={RelativeSource AncestorType=Window}}" SelectedItem="{Binding Voice}"/>
+                                            </StackPanel>
+                                            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                                <TextBlock Text="Size" VerticalAlignment="Center" Width="70"/>
+                                                <Slider x:Name="PetSizeSlider" Width="190" Minimum="50" Maximum="250" IsSnapToTickEnabled="True" TickFrequency="10" Value="{Binding Size}" VerticalAlignment="Center"/>
+                                                <TextBlock Margin="10,0,0,0" VerticalAlignment="Center" Text="{Binding Value, ElementName=PetSizeSlider, StringFormat={}{0:0}%}"/>
+                                            </StackPanel>
+                                            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                                <TextBlock Text="Energy" VerticalAlignment="Center" Width="70"/>
+                                                <Slider x:Name="PetActivitySlider" Width="190" Minimum="0" Maximum="100" IsSnapToTickEnabled="True" TickFrequency="5" Value="{Binding Activity}" VerticalAlignment="Center"/>
+                                                <TextBlock Margin="10,0,0,0" VerticalAlignment="Center" Text="{Binding Value, ElementName=PetActivitySlider, StringFormat={}{0:0}%}"/>
+                                            </StackPanel>
+                                            <CheckBox Content="Let it swat windows (cats; nudges them a few pixels)" IsChecked="{Binding SwatWindows}" Margin="0,8,0,0"/>
+                                            <CheckBox Content="Let it hunt my pointer (shake the mouse to get it back; Esc always frees it)" IsChecked="{Binding PlayWithPointer}"/>
+                                        </StackPanel>
+                                        <Border Grid.Column="1" Width="150" Height="150" CornerRadius="10" Background="{DynamicResource SurfaceRaisedBrush}" VerticalAlignment="Top" Margin="10,0,0,0">
+                                            <Image x:Name="PetPreview" Stretch="Uniform" Margin="6"/>
+                                        </Border>
+                                    </Grid>
+                                </Grid>
+                                <CheckBox Content="Sounds (meows, purrs, squeaks and chirps)" IsChecked="{Binding Pro.Pet.Sounds}" Margin="0,12,0,0"/>
                                 <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
                                     <TextBlock Text="Volume" VerticalAlignment="Center" Width="80"/>
                                     <Slider x:Name="PetVolumeSlider" Width="220" Minimum="0" Maximum="100" IsSnapToTickEnabled="True" TickFrequency="5" Value="{Binding Pro.Pet.Volume}" VerticalAlignment="Center"/>
                                     <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" Text="{Binding Value, ElementName=PetVolumeSlider, StringFormat={}{0:0}%}"/>
                                 </StackPanel>
-                                <TextBlock Style="{StaticResource Sub}" Margin="0,6,0,0" Text="Want real recorded cat sounds? Put .wav files named meow…, mrrp… or purr… in the CatSounds folder inside MonitorDeck's data folder and the cat uses them instead of its own."/>
-                                <CheckBox Content="Let the cat see me through the camera" IsChecked="{Binding Pro.Pet.UseCamera}" Margin="0,10,0,0"/>
-                                <TextBlock Style="{StaticResource Sub}" Text="It notices when you sit down at the screen (it meows hello, and wakes up and stretches if it was asleep), glances toward where you are, and naps more when nobody's around. It only detects that a face is there and where — it doesn't know who you are. The pictures are checked on this PC a few times a second and thrown away; nothing is saved or sent anywhere. The camera light stays on while this is on, and other apps can still use the camera. If nothing happens, allow desktop apps to use the camera in Windows Settings › Privacy &amp; security › Camera."/>
+                                <TextBlock Style="{StaticResource Sub}" Margin="0,6,0,0" Text="Want real recordings? Put .wav files named meow…, mrrp…, purr…, squeak… (hamster) or chin… (chinchilla) in the CatSounds folder inside MonitorDeck's data folder and the pets use them."/>
+                                <CheckBox Content="Let the pets see me through the camera" IsChecked="{Binding Pro.Pet.UseCamera}" Margin="0,10,0,0"/>
+                                <TextBlock Style="{StaticResource Sub}" Text="They notice when you sit down at the screen (a hello, and a stretch if they were asleep), glance toward where you are, and nap more when nobody's around. It only detects that a face is there and where — it doesn't know who you are. The pictures are checked on this PC a few times a second and thrown away; nothing is saved or sent anywhere. The camera light stays on while this is on, and other apps can still use the camera. If nothing happens, allow desktop apps to use the camera in Windows Settings › Privacy &amp; security › Camera."/>
                             </StackPanel>
                         </Border>
 

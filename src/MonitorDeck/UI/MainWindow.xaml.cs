@@ -188,6 +188,7 @@ namespace MonitorDeck.UI
             s.Taskbar.PinnedApps.CollectionChanged -= PinnedApps_Changed;
             s.Taskbar.PinnedApps.CollectionChanged += PinnedApps_Changed;
             RefreshIconGroups();
+            RefreshPets();
             ZoneMonitor.ItemsSource = _monitors;
             ZoneMonitorLayout.ItemsSource = new[] { "(same as above)" }.Concat(ZoneSettings.Layouts).ToList();
             if (_monitors.Count > 0) ZoneMonitor.SelectedIndex = 0;

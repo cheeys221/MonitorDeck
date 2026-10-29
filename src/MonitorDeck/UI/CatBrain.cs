@@ -26,6 +26,13 @@ namespace MonitorDeck.UI
         public double LookX = double.NaN, LookY;
         public double Awake;            // seconds since its last nap
 
+        // What kind of pet it is, its skin, and (for picture pets) its picture.
+        PetKind _kind = PetKind.Cat;
+        public PetKind Kind { get => _kind; set { _kind = value; Spec = PetSpec.For(value); } }
+        public PetSpec Spec { get; private set; } = PetSpec.For(PetKind.Cat);
+        public PetLook Look;
+        public string Picture;
+
         // Where it stands: a surface key and the distance from that surface's owner's left edge.
         public string Key;
         double _dx, _len, _targetX, _jumpX, _jumpY;
@@ -64,7 +71,7 @@ namespace MonitorDeck.UI
         public CatBrain(int seed = 0) { _r = seed == 0 ? new Random() : new Random(seed); }
 
         double Rnd(double a, double b) => a + _r.NextDouble() * (b - a);
-        double Half => 28 * Scale;
+        double Half => Spec.Half * Scale;
         bool OnSomething => State is Act.Sit or Act.Walk or Act.Groom or Act.Stretch or Act.Sleep or Act.Crouch or Act.Land or Act.Swat or Act.Purr or Act.Kick or Act.Carry;
 
         void Go(Act a, double len = 0)
@@ -230,7 +237,7 @@ namespace MonitorDeck.UI
                 {
                     var w = Windows.FirstOrDefault(v => v.Key == _sideKey);
                     if (w.Key == null) { Fall(); break; }
-                    Y -= 110 * Scale * dt;
+                    Y -= Spec.Climb * Scale * dt;
                     if (Y <= w.R.Top + 3)
                     {
                         // Over the top: hop onto it if that part of the top is free.
@@ -248,7 +255,7 @@ namespace MonitorDeck.UI
                     double lo = seg.X0 + Half * 0.6, hi = seg.X1 - Half * 0.6;
                     double target = Math.Clamp(_targetX, Math.Min(lo, hi), Math.Max(lo, hi));
                     if (_after != Act.Walk) target = _targetX; // walking right up to a window's side
-                    double step = 75 * Scale * dt;
+                    double step = Spec.Walk * Scale * dt;
                     if (Math.Abs(target - X) <= step)
                     {
                         X = target;
@@ -271,7 +278,7 @@ namespace MonitorDeck.UI
                             // Leap so its front paws meet the pointer where it is now.
                             if (double.IsNaN(LookX)) { _pounce = false; Go(Act.Sit, 1); break; }
                             Face = LookX >= X ? 1 : -1;
-                            Arc(LookX - 34 * Scale * Face, LookY + 30 * Scale);
+                            Arc(LookX - Spec.Paws.X * Scale * Face, LookY - Spec.Paws.Y * Scale);
                         }
                         Go(Act.Jump); Key = null;
                     }
@@ -280,7 +287,7 @@ namespace MonitorDeck.UI
                 {
                     // On its side hugging the pointer, bunny-kicking it with the back feet.
                     double jig = Math.Sin(T * 34) * 5 * Scale;
-                    Hold = new System.Windows.Point(X + 18 * Scale * Face + jig * 0.4, Y - 24 * Scale + jig);
+                    Hold = new System.Windows.Point(X + Spec.Hug.X * Scale * Face + jig * 0.4, Y + Spec.Hug.Y * Scale + jig);
                     if (T >= _len)
                     {
                         // Then carry it off in its mouth, the other way.
@@ -296,9 +303,9 @@ namespace MonitorDeck.UI
                 {
                     var seg = Seg();
                     if (seg == null) { Fall(); break; }
-                    double step = 110 * Scale * dt;
+                    double step = Spec.Carry * Scale * dt;
                     if (Math.Abs(_targetX - X) > step) { Face = _targetX > X ? 1 : -1; X += Face * step; _dx = X - seg.Anchor; }
-                    Hold = new System.Windows.Point(X + 45 * Scale * Face, Y - 41 * Scale);
+                    Hold = new System.Windows.Point(X + Spec.Mouth.X * Scale * Face, Y + Spec.Mouth.Y * Scale);
                     if (Math.Abs(_targetX - X) <= step || T >= _len)
                     {
                         // Drops it and acts like nothing happened.
@@ -339,7 +346,7 @@ namespace MonitorDeck.UI
             // Pouncing: grab the pointer if the front paws reach it (then keep it in the paws for the rest of the flight).
             if (_pounce)
             {
-                var paws = new System.Windows.Point(X + 34 * Scale * Face, Y - 30 * Scale);
+                var paws = new System.Windows.Point(X + Spec.Paws.X * Scale * Face, Y + Spec.Paws.Y * Scale);
                 if (Hold == null && !double.IsNaN(LookX) && Math.Abs(paws.X - LookX) < 46 * Scale && Math.Abs(paws.Y - LookY) < 46 * Scale)
                 {
                     Note?.Invoke("caught your pointer");
@@ -381,7 +388,7 @@ namespace MonitorDeck.UI
             _after = Act.Walk;
             if (next == Act.Jump) { Launch(_jumpX, _jumpY); return; }
             var w = Windows.FirstOrDefault(v => v.Key == _sideKey);
-            if (next == Act.Climb && w.Key != null) { Face = _sideLeft ? 1 : -1; X = _sideLeft ? w.R.Left - 2 : w.R.Right + 2; Y = Math.Min(Y, w.R.Bottom - 2) - 36 * Scale; Key = null; Go(Act.Climb); return; } // reaches its front paws up the side (its back paws stay down)
+            if (next == Act.Climb && w.Key != null) { Face = _sideLeft ? 1 : -1; X = _sideLeft ? w.R.Left - 2 : w.R.Right + 2; Y = Math.Min(Y, w.R.Bottom - 2) - Spec.Reach * Scale; Key = null; Go(Act.Climb); return; } // reaches its front paws up the side (its back paws stay down)
             if (next == Act.Swat && w.Key != null) { Face = _sideLeft ? 1 : -1; _swatted = false; Go(Act.Swat, 1.0); return; }
             Decide();
         }
@@ -445,11 +452,11 @@ namespace MonitorDeck.UI
                     else Launch(x, s.Y);
                 }));
             // Climbing up the side of a window that's too tall to jump onto.
-            var climbs = Sides(seg, w => w.R.Top < Y - 150 * Scale && w.R.Bottom >= Y - 30 * Scale && w.R.Top > Y - 1400);
+            var climbs = !Spec.Climbs ? new List<((string Key, RECT R, bool CanNudge) W, bool Left)>() : Sides(seg, w => w.R.Top < Y - 150 * Scale && w.R.Bottom >= Y - 30 * Scale && w.R.Top > Y - 1400);
             if (climbs.Count > 0)
                 options.Add((8 * lively, () => WalkToSide(climbs[_r.Next(climbs.Count)], Act.Climb)));
             // Swatting a window next to it.
-            if (MaySwat)
+            if (MaySwat && Spec.Swats)
             {
                 var swats = Sides(seg, w => w.CanNudge && w.R.Top < Y - 22 * Scale && w.R.Bottom > Y - 20 * Scale);
                 if (swats.Count > 0)
@@ -470,7 +477,7 @@ namespace MonitorDeck.UI
                 // The bottom of a screen under a taskbar can't be reached (it'd land on the taskbar).
                 if (s.Type == 3 && Surfaces.Any(b => b.Type == 1 && b.X0 < s.X1 && b.X1 > s.X0)) continue;
                 double dy = s.Y - Y;
-                if (dy < -230 * Scale || dy > 900 || Math.Abs(dy) < 12) continue;
+                if (dy < -Spec.JumpUp * Scale || dy > 900 || Math.Abs(dy) < 12) continue;
                 double x = Math.Clamp(X, s.X0 + Half, s.X1 - Half);
                 if (dy > 0)
                 {
@@ -486,7 +493,7 @@ namespace MonitorDeck.UI
                     }
                 }
                 double dist = Math.Abs(x - X);
-                if (dist > 380 * Scale + Math.Max(0, dy) * 0.4) continue;
+                if (dist > Spec.JumpFar * Scale + Math.Max(0, dy) * 0.4) continue;
                 if (dist < 30 && dy < 0) x = Math.Clamp(X + Rnd(-1, 1) * 60, s.X0 + Half, s.X1 - Half);
                 list.Add((s, x));
             }
@@ -533,5 +540,33 @@ namespace MonitorDeck.UI
             Vy = (dy - 0.5 * G * t * t) / t;
             Face = dx >= 0 ? 1 : -1;
         }
+    }
+}
+
+namespace MonitorDeck.UI
+{
+    /// <summary>
+    /// What a kind of pet can do, and its sizes: how long it is (half-length), how fast it walks, carries and climbs,
+    /// how high and far it can jump, whether it climbs walls and swats windows, and where its paws and mouth are when
+    /// it has the pointer (in pet units from its feet, facing right; y up is negative).
+    /// </summary>
+    public sealed class PetSpec
+    {
+        public double Half, Walk, Carry, Climb, JumpUp, JumpFar, Reach;
+        public bool Climbs, Swats;
+        public System.Windows.Point Paws, Hug, Mouth;
+
+        public static PetSpec For(PetKind kind) => kind switch
+        {
+            // Chinchillas are superb jumpers but don't climb walls or swat; they snatch and nibble the pointer.
+            PetKind.Chinchilla => new PetSpec { Half = 22, Walk = 62, Carry = 95, Climb = 0, JumpUp = 330, JumpFar = 480, Reach = 30, Climbs = false, Swats = false,
+                                                Paws = new(20, -18), Hug = new(14, -21), Mouth = new(27, -24) },
+            // Hamsters scurry, only manage little hops, and climb slowly.
+            PetKind.Hamster => new PetSpec { Half = 15, Walk = 58, Carry = 85, Climb = 55, JumpUp = 70, JumpFar = 170, Reach = 18, Climbs = true, Swats = false,
+                                             Paws = new(13, -10), Hug = new(11, -15), Mouth = new(20, -13) },
+            // Cats (and picture pets, which act like cats).
+            _ => new PetSpec { Half = 28, Walk = 75, Carry = 110, Climb = 110, JumpUp = 230, JumpFar = 380, Reach = 36, Climbs = true, Swats = true,
+                               Paws = new(34, -30), Hug = new(18, -24), Mouth = new(45, -41) },
+        };
     }
 }

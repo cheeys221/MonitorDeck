@@ -23,20 +23,24 @@ namespace MonitorDeck.UI
         public static string Folder => Path.Combine(AppPaths.DataDir, "CatSounds");
         readonly Random _r = new Random();
         readonly List<MediaPlayer> _playing = new List<MediaPlayer>();
-        MediaPlayer _purr;
+        readonly Dictionary<string, MediaPlayer> _purrs = new Dictionary<string, MediaPlayer>();
         public double Volume = 0.4;
         public bool On = true;
 
-        public void Play(string what)
+        /// <summary>
+        /// A pet's sound, in its own voice: "meow" / "mrrp" / "purr" / "purr-stop" from the pet, turned into a cat's
+        /// meow, chirp and purr, a hamster's squeaks, or a chinchilla's barking chirps ("None" stays quiet).
+        /// </summary>
+        public void Play(string what, string voice = "Cat", string pet = "")
         {
-            if (!On && what != "purr-stop") return;
+            if (what == "purr-stop") { StopPurr(pet); return; }
+            if (!On || voice == "None") return;
+            if (voice == "Hamster") what = what == "purr" ? null : "squeak";
+            else if (voice == "Chinchilla") what = what == "purr" ? null : "chin";
+            if (what == null) return;
             try
             {
-                switch (what)
-                {
-                    case "purr": StartPurr(); return;
-                    case "purr-stop": StopPurr(); return;
-                }
+                if (what == "purr") { StartPurr(pet); return; }
                 var file = Pick(what);
                 if (file == null) return;
                 var p = new MediaPlayer { Volume = Volume };
@@ -46,25 +50,27 @@ namespace MonitorDeck.UI
                 p.Play();
                 _playing.Add(p);
             }
-            catch (Exception ex) { Log.Error(ex, "Cat sound"); }
+            catch (Exception ex) { Log.Error(ex, "Pet sound"); }
         }
 
-        void StartPurr()
+        void StartPurr(string pet)
         {
-            if (_purr != null) return;
+            if (_purrs.ContainsKey(pet)) return;
             var file = Pick("purr");
             if (file == null) return;
-            _purr = new MediaPlayer { Volume = Volume * 0.8 };
-            _purr.MediaEnded += (s, e) => { if (_purr != null) { _purr.Position = TimeSpan.Zero; _purr.Play(); } };
-            _purr.Open(new Uri(file));
-            _purr.Play();
+            var p = new MediaPlayer { Volume = Volume * 0.8 };
+            p.MediaEnded += (s, e) => { if (_purrs.ContainsKey(pet)) { p.Position = TimeSpan.Zero; p.Play(); } };
+            p.Open(new Uri(file));
+            p.Play();
+            _purrs[pet] = p;
         }
 
-        void StopPurr()
+        public void StopPurr(string pet)
         {
-            _purr?.Stop();
-            _purr?.Close();
-            _purr = null;
+            if (!_purrs.TryGetValue(pet, out var p)) return;
+            _purrs.Remove(pet);
+            p.Stop();
+            p.Close();
         }
 
         /// <summary>A real recording if there is one (picked at random), else the made-up sound.</summary>
@@ -76,13 +82,13 @@ namespace MonitorDeck.UI
             if (real.Length > 0) return real[_r.Next(real.Length)];
             int variant = what == "purr" ? 0 : _r.Next(3);
             var path = Path.Combine(Folder, $"synth-{what}-{variant}.wav");
-            if (!File.Exists(path)) File.WriteAllBytes(path, Wav(what switch { "mrrp" => Mrrp(variant), "purr" => Purr(), _ => Meow(variant) }));
+            if (!File.Exists(path)) File.WriteAllBytes(path, Wav(what switch { "mrrp" => Mrrp(variant), "purr" => Purr(), "squeak" => Squeak(variant), "chin" => ChinChirp(variant), _ => Meow(variant) }));
             return path;
         }
 
         public void Dispose()
         {
-            StopPurr();
+            foreach (var pet in _purrs.Keys.ToList()) StopPurr(pet);
             foreach (var p in _playing) p.Close();
             _playing.Clear();
         }
@@ -182,6 +188,50 @@ namespace MonitorDeck.UI
                 lp += (pulse - lp) * 0.08; // muffled
                 double br = 0.5 + 0.5 * Math.Abs(Math.Sin(Math.PI * t / breath));
                 output[i] = (float)(lp * br);
+            }
+            return Normalize(output, 0.6);
+        }
+
+        /// <summary>A hamster squeak: two or three tiny high chirps that wobble up and down.</summary>
+        static float[] Squeak(int variant)
+        {
+            int syllables = 2 + variant % 2;
+            double syl = 0.065, gap = 0.04, dur = syllables * (syl + gap);
+            int n = (int)(dur * Rate);
+            var output = new float[n];
+            double phase = 0;
+            for (int i = 0; i < n; i++)
+            {
+                double t = (double)i / Rate, cycle = syl + gap;
+                int which = (int)(t / cycle);
+                double v = (t - which * cycle) / syl;
+                if (v > 1) continue;
+                double f = 2700 + 900 * Math.Sin(Math.PI * v) + variant * 180 + which * 120 + 120 * Math.Sin(2 * Math.PI * 55 * t);
+                phase += 2 * Math.PI * f / Rate;
+                double env = Math.Sin(Math.PI * v);
+                output[i] = (float)((Math.Sin(phase) + 0.3 * Math.Sin(2 * phase)) * env * env);
+            }
+            return Normalize(output, 0.55);
+        }
+
+        /// <summary>A chinchilla's call: a run of short, slightly noisy barking chirps.</summary>
+        static float[] ChinChirp(int variant)
+        {
+            int pulses = 3 + variant;
+            double pulse = 0.035, gap = 0.055, dur = pulses * (pulse + gap);
+            int n = (int)(dur * Rate);
+            var output = new float[n];
+            var res = new Resonator(); res.Tune(1700 + variant * 150, 4);
+            var rnd = new Random(23 + variant);
+            double phase = 0;
+            for (int i = 0; i < n; i++)
+            {
+                double t = (double)i / Rate, cycle = pulse + gap;
+                double v = (t - (int)(t / cycle) * cycle) / pulse;
+                double env = v <= 1 ? Math.Sin(Math.PI * v) : 0;
+                phase += 2 * Math.PI * (1300 - 300 * v) / Rate;
+                double src = Math.Sin(phase) * 0.6 + (rnd.NextDouble() - 0.5) * 0.8;
+                output[i] = (float)(res.Run(src) * env);
             }
             return Normalize(output, 0.6);
         }

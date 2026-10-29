@@ -18,7 +18,133 @@ namespace MonitorDeck.UI
         {
             Directory.CreateDirectory(dir);
             Poses(Path.Combine(dir, "cat-poses.png"));
+            Species(PetKind.Chinchilla, Path.Combine(dir, "chinchilla-poses.png"));
+            Species(PetKind.Hamster, Path.Combine(dir, "hamster-poses.png"));
+            Skins(Path.Combine(dir, "skins.png"));
+            PicturePet(dir);
             Life(dir);
+            foreach (var k in new[] { PetKind.Chinchilla, PetKind.Hamster }) Counts(dir, k);
+        }
+
+        /// <summary>One row per move for a chinchilla or a hamster, six moments across each.</summary>
+        static void Species(PetKind kind, string file)
+        {
+            var rows = new (CatBrain.Act Act, double Span, bool Once)[]
+            {
+                (CatBrain.Act.Walk, 0.72, false), (CatBrain.Act.Sit, 3.0, false), (CatBrain.Act.Groom, 0.8, false), (CatBrain.Act.Purr, 1.0, false),
+                (CatBrain.Act.Sleep, 3.4, false), (CatBrain.Act.Stretch, 1.6, true), (CatBrain.Act.Crouch, 0.24, false), (CatBrain.Act.Jump, 0, true),
+                (CatBrain.Act.Climb, 0.7, false), (CatBrain.Act.Held, 2.0, false), (CatBrain.Act.Kick, 0.19, false),
+            };
+            const int cw = 230, ch = 210;
+            var look = PetLook.Default(kind);
+            var dv = new DrawingVisual();
+            using (var dc = dv.RenderOpen())
+                for (int r = 0; r < rows.Length; r++)
+                    for (int i = 0; i < 6; i++)
+                    {
+                        var (act, span, once) = rows[r];
+                        var cell = new Rect(i * cw, r * ch, cw, ch);
+                        dc.DrawRectangle(i % 2 == 0 ? new SolidColorBrush(Color.FromRgb(36, 46, 70)) : new SolidColorBrush(Color.FromRgb(214, 220, 230)), null, cell);
+                        var pet = new CatBrain(1) { State = act, Kind = kind, Look = look, Scale = 2.6, Face = 1, Vx = 600 };
+                        pet.Clock = 1 + (once ? 0 : span * i / 6.0) + 0.01;
+                        pet.T = once ? span * i / 6.0 + 0.01 : 1;
+                        if (act == CatBrain.Act.Jump) pet.Vy = new[] { -1100, -500, -100, 150, 500, 1000 }[i];
+                        pet.LookX = cell.Right; pet.LookY = cell.Top + 40;
+                        double fx = cell.Left + cw / 2.0, fy = cell.Top + ch - 40;
+                        if (act == CatBrain.Act.Climb) { fx = cell.Left + cw / 2.0 + 30; fy = cell.Top + 50; }
+                        if (act == CatBrain.Act.Held) fy = cell.Top + ch - 20;
+                        pet.X = fx; pet.Y = fy;
+                        PetArt.Draw(dc, pet, new Point(fx, fy));
+                        dc.DrawText(new FormattedText($"{kind} {act} {i + 1}", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface("Segoe UI"), 12, i % 2 == 0 ? Brushes.Yellow : Brushes.DarkRed, 1), cell.TopLeft + new Vector(6, 4));
+                    }
+            Save(dv, 6 * cw, rows.Length * ch, file);
+        }
+
+        /// <summary>Every built-in skin of every kind, sitting and walking, plus a custom one.</summary>
+        static void Skins(string file)
+        {
+            var list = new List<(PetKind Kind, PetLook Look)>();
+            foreach (var k in new[] { PetKind.Cat, PetKind.Chinchilla, PetKind.Hamster })
+                foreach (var name in PetLook.SkinNames(k).Where(n => n != "Custom")) list.Add((k, PetLook.For(k, name, null, null, null, null, null, null)));
+            list.Add((PetKind.Cat, PetLook.For(PetKind.Cat, "Custom", "#6A4FB0", "#E9DDFB", "#2E1F5C", "#F2B840", "Stripes", "#40E0C0")));
+            const int cw = 260, ch = 200, cols = 4;
+            var dv = new DrawingVisual();
+            using (var dc = dv.RenderOpen())
+                for (int i = 0; i < list.Count; i++)
+                    for (int j = 0; j < 2; j++)
+                    {
+                        int slot = i * 2 + j;
+                        var cell = new Rect(slot % cols * cw, slot / cols * ch, cw, ch);
+                        bool dark = slot / cols % 2 == 0;
+                        dc.DrawRectangle(dark ? new SolidColorBrush(Color.FromRgb(40, 50, 74)) : new SolidColorBrush(Color.FromRgb(222, 226, 234)), null, cell);
+                        var (kind, look) = list[i];
+                        var pet = new CatBrain(1) { State = j == 0 ? CatBrain.Act.Sit : CatBrain.Act.Walk, Kind = kind, Look = look, Scale = 2.2, Face = 1, Clock = 1.2, T = 1 };
+                        var feet = new Point(cell.Left + cw / 2.0, cell.Top + ch - 30);
+                        pet.X = feet.X; pet.Y = feet.Y;
+                        PetArt.Draw(dc, pet, feet);
+                        dc.DrawText(new FormattedText($"{kind}: {look.Name}", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface("Segoe UI"), 12, dark ? Brushes.Yellow : Brushes.DarkRed, 1), cell.TopLeft + new Vector(6, 4));
+                    }
+            Save(dv, cols * cw, (list.Count * 2 + cols - 1) / cols * ch, file);
+        }
+
+        /// <summary>A picture pet made from a little drawn test picture, in several states.</summary>
+        static void PicturePet(string dir)
+        {
+            var art = new DrawingVisual();
+            using (var dc = art.RenderOpen())
+            {
+                dc.DrawEllipse(new RadialGradientBrush(Color.FromRgb(120, 220, 140), Color.FromRgb(40, 150, 70)), new Pen(Brushes.DarkGreen, 4), new Point(100, 110), 90, 80);
+                dc.DrawEllipse(Brushes.White, null, new Point(130, 90), 18, 20); dc.DrawEllipse(Brushes.Black, null, new Point(135, 92), 8, 10);
+                dc.DrawEllipse(Brushes.White, null, new Point(80, 90), 18, 20); dc.DrawEllipse(Brushes.Black, null, new Point(85, 92), 8, 10);
+            }
+            var rtb = new RenderTargetBitmap(200, 200, 96, 96, PixelFormats.Pbgra32);
+            rtb.Render(art);
+            var path = Path.Combine(dir, "test-picture.png");
+            var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(rtb));
+            using (var f = File.Create(path)) enc.Save(f);
+            var acts = new[] { CatBrain.Act.Sit, CatBrain.Act.Walk, CatBrain.Act.Sleep, CatBrain.Act.Jump, CatBrain.Act.Climb, CatBrain.Act.Held };
+            const int cw = 240, ch = 220;
+            var dv = new DrawingVisual();
+            using (var dc = dv.RenderOpen())
+                for (int i = 0; i < acts.Length; i++)
+                {
+                    var cell = new Rect(i * cw, 0, cw, ch);
+                    dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(36, 46, 70)), null, cell);
+                    var pet = new CatBrain(1) { State = acts[i], Kind = PetKind.Picture, Picture = path, Scale = 2, Face = 1, Clock = 1.3, T = 1, Vx = 500, Vy = -400 };
+                    var feet = new Point(cell.Left + cw / 2.0, acts[i] == CatBrain.Act.Climb ? cell.Top + 60 : cell.Top + ch - 30);
+                    pet.X = feet.X; pet.Y = feet.Y;
+                    PetArt.Draw(dc, pet, feet);
+                    dc.DrawText(new FormattedText(acts[i].ToString(), CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface("Segoe UI"), 12, Brushes.Yellow, 1), cell.TopLeft + new Vector(6, 4));
+                }
+            Save(dv, acts.Length * cw, ch, Path.Combine(dir, "picture-pet.png"));
+        }
+
+        /// <summary>Ten minutes of a chinchilla's or hamster's life on the made-up desktop: what it chose to do.</summary>
+        static void Counts(string dir, PetKind kind)
+        {
+            var screen = new RECT(0, 0, 1920, 1080);
+            var bar = new RECT(0, 1032, 1920, 1080);
+            var rects = new Dictionary<string, RECT> { ["w:small"] = new RECT(1500, 640, 1850, 800), ["w:short"] = new RECT(180, 700, 760, 1000), ["w:tall"] = new RECT(880, 260, 1380, 1020) };
+            var pet = new CatBrain(11) { Kind = kind, Scale = 1.6, Activity = 0.9, X = 400, Y = 100 };
+            var notes = new List<string>();
+            pet.Note = n => notes.Add(n);
+            double curX = 640, curY = 990, still = 0;
+            for (int i = 0; i < 600 * 60; i++)
+            {
+                if (i % 3 == 0)
+                {
+                    var wins = rects.Select(kv => (kv.Key, kv.Value)).ToList();
+                    pet.Screens = new List<RECT> { screen };
+                    pet.Surfaces = Weather.BuildSurfaces(wins, new List<(string, RECT)> { ("bar", bar) }, new List<RECT>(), new List<(RECT, RECT)> { (screen, new RECT(0, 0, 1920, 1032)) });
+                    pet.Windows = wins.Select(w => (w.Key, w.Value, true)).ToList();
+                    pet.Resync();
+                }
+                pet.LookX = curX; pet.LookY = curY; pet.CursorStill = still += 1 / 60.0;
+                pet.Step(1 / 60.0);
+                if (pet.Hold is Point held) { curX = held.X; curY = held.Y; }
+            }
+            var counts = notes.GroupBy(n => n.StartsWith("landed on") ? "landed" : n.StartsWith("jumping to") ? "jump" : n.StartsWith("going to climb") ? "climb" : n.StartsWith("going to swat") ? "swat" : n).Select(g => $"{g.Key}: {g.Count()}");
+            File.WriteAllLines(Path.Combine(dir, $"{kind}-life.txt"), counts);
         }
 
         static void Poses(string file)
@@ -48,7 +174,7 @@ namespace MonitorDeck.UI
                         if (act == CatBrain.Act.Climb) { fx = cell.Left + cw / 2.0 + 40; fy = cell.Top + 70; }
                         if (act == CatBrain.Act.Held) fy = cell.Top + ch - 30;
                         cat.X = fx; cat.Y = fy;
-                        CatArt.Draw(dc, cat, new Point(fx, fy));
+                        PetArt.Draw(dc, cat, new Point(fx, fy));
                         dc.DrawText(new FormattedText($"{act} {i + 1}", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface("Segoe UI"), 14, i % 2 == 0 ? Brushes.Yellow : Brushes.DarkRed, 1), cell.TopLeft + new Vector(6, 4));
                     }
             Save(dv, 6 * cw, rows.Length * ch, file);
@@ -129,7 +255,7 @@ namespace MonitorDeck.UI
                     dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(210, 214, 224)), null, new Rect(w.Left, w.Top, w.Width, 34));
                 }
                 dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(235, 26, 28, 36)), null, new Rect(bar.Left, bar.Top, bar.Width, bar.Height));
-                CatArt.Draw(dc, cat, new Point(cat.X, cat.Y));
+                PetArt.Draw(dc, cat, new Point(cat.X, cat.Y));
                 var arrow = Geometry.Parse("M 0,0 L 0,22 L 6,17 L 10,26 L 14,24 L 10,16 L 17,16 Z").Clone();
                 arrow.Transform = new TranslateTransform(cat.LookX, cat.LookY);
                 dc.DrawGeometry(Brushes.White, new Pen(Brushes.Black, 1.5), arrow);

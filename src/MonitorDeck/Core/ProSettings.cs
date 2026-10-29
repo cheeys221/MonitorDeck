@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.IO;
+using System.Linq;
 using System.Text.Json.Serialization;
 
 namespace MonitorDeck.Core
@@ -117,23 +118,74 @@ namespace MonitorDeck.Core
         public Dictionary<string, int> MonitorWarmth { get; set; } = new Dictionary<string, int>();
     }
 
-    /// <summary>A little black cat that lives on the desktop: walks, naps, climbs and jumps between windows, swats them.</summary>
+    /// <summary>Desktop pets (cats, chinchillas, hamsters and picture pets) that walk, nap, climb and jump between windows.</summary>
     public sealed class PetSettings
     {
+        /// <summary>Show the pets at all.</summary>
         public bool Enabled { get; set; }
-        /// <summary>Size in percent (100 = normal).</summary>
-        public int Size { get; set; } = 100;
-        /// <summary>0 = mostly naps, 100 = always up to something.</summary>
-        public int Activity { get; set; } = 50;
-        /// <summary>Lets the cat smack windows and nudge them a little.</summary>
-        public bool SwatWindows { get; set; } = true;
-        /// <summary>Meows, chirps and purrs.</summary>
+        /// <summary>Meows, chirps, squeaks and purrs.</summary>
         public bool Sounds { get; set; } = true;
         public int Volume { get; set; } = 40;
-        /// <summary>Lets the cat notice you through the camera (checked on this PC only; nothing is saved or sent).</summary>
+        /// <summary>Lets the pets notice you through the camera (checked on this PC only; nothing is saved or sent).</summary>
         public bool UseCamera { get; set; }
-        /// <summary>Now and then it stalks the pointer, pounces, bunny-kicks it and carries it off (moving it yourself always wins).</summary>
+        /// <summary>The pets, each with its own look and personality.</summary>
+        public ObservableCollection<PetConfig> Pets { get; set; } = new ObservableCollection<PetConfig>();
+
+        // From before there could be several pets (the first cat's settings); read once to make that cat.
+        public int Size { get; set; } = 100;
+        public int Activity { get; set; } = 50;
+        public bool SwatWindows { get; set; } = true;
         public bool PlayWithPointer { get; set; } = true;
+    }
+
+    /// <summary>One desktop pet: what it is, what it looks like, and how it behaves.</summary>
+    public sealed class PetConfig : Observable
+    {
+        public static readonly string[] Kinds = { "Cat", "Chinchilla", "Hamster", "Picture" };
+        public static readonly string[] Voices = { "Cat", "Chinchilla", "Hamster", "None" };
+        public static readonly string[] Markings = { "None", "Belly", "Stripes", "Patches", "Points" };
+
+        string _id = Guid.NewGuid().ToString("N"), _name = "Shadow", _species = "Cat", _skin = "Black", _voice = "Cat";
+        string _fur = "#808080", _belly = "#E0E0E0", _pattern = "#404040", _pattern2 = "#202020", _marking = "Belly", _eyes = "#C4E23C", _picture = "";
+        bool _show = true, _swat = true, _hunt = true;
+        int _size = 100, _activity = 50;
+
+        public string Id { get => _id; set => Set(ref _id, value); }
+        public string Name { get => _name; set { if (Set(ref _name, value)) Raise(nameof(Label)); } }
+        public string Species { get => _species; set { if (Set(ref _species, value)) Raise(nameof(Label)); } }
+        /// <summary>A built-in skin's name, or "Custom" (then the colors below are used).</summary>
+        public string Skin { get => _skin; set { if (Set(ref _skin, value)) Raise(nameof(Label)); } }
+        public string Voice { get => _voice; set => Set(ref _voice, value); }
+        public bool Show { get => _show; set { if (Set(ref _show, value)) Raise(nameof(Label)); } }
+        public int Size { get => _size; set => Set(ref _size, value); }
+        public int Activity { get => _activity; set => Set(ref _activity, value); }
+        public bool SwatWindows { get => _swat; set => Set(ref _swat, value); }
+        public bool PlayWithPointer { get => _hunt; set => Set(ref _hunt, value); }
+        // Custom skin colors (#RRGGBB) and marking style.
+        public string Fur { get => _fur; set => Set(ref _fur, value); }
+        public string Belly { get => _belly; set => Set(ref _belly, value); }
+        public string Pattern { get => _pattern; set => Set(ref _pattern, value); }
+        public string Pattern2 { get => _pattern2; set => Set(ref _pattern2, value); }
+        public string Marking { get => _marking; set => Set(ref _marking, value); }
+        public string Eyes { get => _eyes; set => Set(ref _eyes, value); }
+        /// <summary>The image of a picture pet (a copy kept in MonitorDeck's data folder).</summary>
+        public string Picture { get => _picture; set => Set(ref _picture, value); }
+
+        [JsonIgnore] public string Label => $"{Name} — {(Species == "Picture" ? "picture pet" : Species.ToLowerInvariant())}{(Species == "Picture" ? "" : ", " + Skin.ToLowerInvariant())}{(Show ? "" : " (hidden)")}";
+
+        public void Normalize()
+        {
+            if (string.IsNullOrWhiteSpace(Id)) Id = Guid.NewGuid().ToString("N");
+            if (Array.IndexOf(Kinds, Species) < 0) Species = "Cat";
+            if (Array.IndexOf(Voices, Voice) < 0) Voice = Species == "Picture" ? "None" : Species;
+            if (Array.IndexOf(Markings, Marking) < 0) Marking = "None";
+            Name = string.IsNullOrWhiteSpace(Name) ? Species : Name.Trim();
+            if (Name.Length > 40) Name = Name.Substring(0, 40);
+            Size = Math.Clamp(Size, 50, 250);
+            Activity = Math.Clamp(Activity, 0, 100);
+            Skin ??= "Custom";
+            Picture ??= "";
+        }
     }
 
     /// <summary>Rain, snow or falling leaves drawn over the desktop, landing on windows, the taskbar and icons.</summary>
@@ -293,9 +345,13 @@ namespace MonitorDeck.Core
             Cursor ??= new CursorSettings();
             Weather ??= new WeatherSettings();
             Pet ??= new PetSettings();
-            Pet.Size = Math.Clamp(Pet.Size, 50, 250);
-            Pet.Activity = Math.Clamp(Pet.Activity, 0, 100);
             Pet.Volume = Math.Clamp(Pet.Volume, 0, 100);
+            Pet.Pets ??= new ObservableCollection<PetConfig>();
+            // The single cat from before becomes the first pet, keeping its settings.
+            if (Pet.Pets.Count == 0)
+                Pet.Pets.Add(new PetConfig { Name = "Shadow", Species = "Cat", Skin = "Black", Voice = "Cat", Size = Pet.Size, Activity = Pet.Activity, SwatWindows = Pet.SwatWindows, PlayWithPointer = Pet.PlayWithPointer });
+            foreach (var p in Pet.Pets.ToList()) { if (p == null) Pet.Pets.Remove(p); else p.Normalize(); }
+            while (Pet.Pets.Count > 12) Pet.Pets.RemoveAt(Pet.Pets.Count - 1);
             if (Array.IndexOf(WeatherSettings.Modes, Weather.Mode) < 0) Weather.Mode = "Off";
             Weather.Amount = Math.Clamp(Weather.Amount, 5, 100);
             Weather.Wind = Math.Clamp(Weather.Wind, 0, 100);

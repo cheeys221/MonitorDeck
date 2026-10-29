@@ -19,28 +19,13 @@ namespace MonitorDeck.UI
     /// frames, drawn once into pictures at the cat's current size and reused; only the eyes (which follow the pointer
     /// and blink), the ground shadow, hearts and z's are drawn live.
     /// </summary>
-    public static class CatArt
+    public static partial class PetArt
     {
-        // ---------------- colors ----------------
+        // ---------------- colors (the coat colors come from the pet's skin, see PetLook) ----------------
 
-        static readonly Brush FurNear = Frozen(new LinearGradientBrush(new GradientStopCollection
-        {
-            new GradientStop(Color.FromRgb(62, 62, 76), 0), new GradientStop(Color.FromRgb(30, 30, 38), 0.35), new GradientStop(Color.FromRgb(16, 16, 21), 0.8), new GradientStop(Color.FromRgb(11, 11, 14), 1),
-        }, 90));
-        static readonly Brush FurFar = Frozen(new LinearGradientBrush(Color.FromRgb(24, 24, 30), Color.FromRgb(8, 8, 10), 90));
-        static readonly Pen RimPen = FrozenPen(Color.FromArgb(120, 168, 176, 205), 2.6);
-        static readonly Pen Seam = FrozenPen(Color.FromArgb(38, 160, 166, 190), 0.9);
-        static readonly Brush EarInner = Frozen(new LinearGradientBrush(Color.FromRgb(112, 70, 84), Color.FromRgb(40, 26, 32), 90));
-        static readonly Brush NoseBrush = Frozen(new SolidColorBrush(Color.FromRgb(96, 58, 70)));
-        static readonly Pen Whisker = FrozenPen(Color.FromArgb(110, 225, 228, 240), 0.55);
-        static readonly Brush IrisBrush = Frozen(new RadialGradientBrush(new GradientStopCollection
-        {
-            new GradientStop(Color.FromRgb(246, 252, 160), 0), new GradientStop(Color.FromRgb(196, 226, 60), 0.55), new GradientStop(Color.FromRgb(104, 150, 26), 1),
-        }));
         static readonly Brush PupilBrush = Frozen(new SolidColorBrush(Color.FromRgb(6, 6, 8)));
         static readonly Brush Glint = Frozen(new SolidColorBrush(Color.FromArgb(235, 255, 255, 255)));
         static readonly Pen LidPen = FrozenPen(Color.FromRgb(4, 4, 6), 0.7);
-        static readonly Pen ClosedPen = FrozenPen(Color.FromRgb(150, 186, 60), 1.1);
         static readonly Brush HeartBrush = Frozen(new SolidColorBrush(Color.FromRgb(255, 110, 155)));
         static readonly Brush ShadowBrush = Frozen(new RadialGradientBrush(Color.FromArgb(90, 0, 0, 0), Color.FromArgb(0, 0, 0, 0)));
         static readonly Brush Grab = Frozen(new SolidColorBrush(Color.FromArgb(1, 0, 0, 0)));
@@ -98,8 +83,10 @@ namespace MonitorDeck.UI
 
         public static void Draw(DrawingContext dc, CatBrain c, Point feet)
         {
+            if (c.Kind == PetKind.Picture) { DrawPicture(dc, c, feet); return; }
+            var look = c.Look ?? PetLook.Default(c.Kind);
             var (a, f) = Pick(c);
-            var frame = Get(a, f, c.Scale);
+            var frame = Get(look, c.Kind, a, f, c.Scale);
             double s = c.Scale;
             // A soft shadow under it when it's standing on something.
             bool grounded = c.State is not (CatBrain.Act.Jump or CatBrain.Act.Fall or CatBrain.Act.Held or CatBrain.Act.Climb);
@@ -114,7 +101,7 @@ namespace MonitorDeck.UI
             dc.DrawImage(frame.Picture, new Rect(-frame.Origin.X, -frame.Origin.Y, frame.Picture.PixelWidth, frame.Picture.PixelHeight));
             // Eyes: live, so they can follow the pointer and blink.
             bool blink = (c.Clock % 4.3) < 0.12;
-            foreach (var e in frame.Eyes) DrawEye(dc, c, e, s, blink, feet, tilt);
+            foreach (var e in frame.Eyes) DrawEye(dc, c, e, s, blink, feet, tilt, look);
             if (tilt != 0) dc.Pop();
             dc.Pop();
             if (c.State == CatBrain.Act.Sleep) Zzz(dc, c, s);
@@ -122,19 +109,38 @@ namespace MonitorDeck.UI
             dc.Pop();
         }
 
-        sealed class Eye { public Point At; public double Size, Angle; public bool Closed; }
+        /// <summary>An eye: almond with a slit pupil (cat), or a round shiny bead (hamster, chinchilla).</summary>
+        sealed class Eye { public Point At; public double Size, Angle; public bool Closed, Round; }
 
-        static void DrawEye(DrawingContext dc, CatBrain c, Eye e, double s, bool blink, Point feet, double tilt)
+        static void DrawEye(DrawingContext dc, CatBrain c, Eye e, double s, bool blink, Point feet, double tilt, PetLook look)
         {
             var at = new Point(e.At.X * s, e.At.Y * s);
             double w = e.Size * s, h = e.Size * 0.92 * s;
             dc.PushTransform(new RotateTransform(e.Angle, at.X, at.Y));
+            // Where the pointer is, in the pet's own space (undoing its facing, head angle and tilt).
+            double lx = 0, ly = 0;
+            if (!double.IsNaN(c.LookX))
+            {
+                double dx = (c.LookX - feet.X) * c.Face, dy = c.LookY - (feet.Y - 30 * s);
+                double ang = -(e.Angle + tilt) * Math.PI / 180;
+                double rx = dx * Math.Cos(ang) - dy * Math.Sin(ang), ry = dx * Math.Sin(ang) + dy * Math.Cos(ang);
+                double d = Math.Max(1, Math.Sqrt(rx * rx + ry * ry));
+                if (d < 700) { lx = rx / d; ly = ry / d; }
+            }
             if (e.Closed || blink)
             {
                 var g = new StreamGeometry();
                 using (var ctx = g.Open()) { ctx.BeginFigure(new Point(at.X - w, at.Y), false, false); ctx.QuadraticBezierTo(new Point(at.X, at.Y + h * 1.2), new Point(at.X + w, at.Y), true, true); }
                 g.Freeze();
-                dc.DrawGeometry(null, new Pen(ClosedPen.Brush, 1.1 * s), g);
+                dc.DrawGeometry(null, new Pen(look.ClosedEye.Brush, 1.1 * s), g);
+            }
+            else if (e.Round)
+            {
+                // A shiny bead: dark, with the eye color as a rim and a glint that slides toward the pointer.
+                dc.DrawEllipse(look.Iris, null, at, w * 1.05, w * 1.05);
+                dc.DrawEllipse(PupilBrush, null, new Point(at.X + lx * w * 0.08, at.Y + ly * w * 0.08), w * 0.86, w * 0.86);
+                dc.DrawEllipse(Glint, null, new Point(at.X + w * 0.32 + lx * w * 0.18, at.Y - w * 0.34 + ly * w * 0.12), w * 0.28, w * 0.28);
+                dc.DrawEllipse(Glint, null, new Point(at.X - w * 0.28, at.Y + w * 0.3), w * 0.1, w * 0.1);
             }
             else
             {
@@ -147,18 +153,9 @@ namespace MonitorDeck.UI
                     ctx.QuadraticBezierTo(new Point(at.X + w * 0.05, at.Y + h * 1.5), new Point(at.X - w, at.Y + h * 0.15), true, true);
                 }
                 g.Freeze();
-                dc.DrawGeometry(IrisBrush, null, g);
+                dc.DrawGeometry(look.Iris, null, g);
                 dc.PushClip(g);
-                // The pupil looks toward the pointer (in the cat's own space: undo its facing, head angle and tilt).
-                double lx = 0, ly = 0;
-                if (!double.IsNaN(c.LookX))
-                {
-                    double dx = (c.LookX - feet.X) * c.Face, dy = c.LookY - (feet.Y - 30 * s);
-                    double ang = -(e.Angle + tilt) * Math.PI / 180;
-                    double rx = dx * Math.Cos(ang) - dy * Math.Sin(ang), ry = dx * Math.Sin(ang) + dy * Math.Cos(ang);
-                    double d = Math.Max(1, Math.Sqrt(rx * rx + ry * ry));
-                    if (d < 700) { lx = rx / d * w * 0.35; ly = ry / d * h * 0.3; }
-                }
+                lx *= w * 0.35; ly *= h * 0.3; // the pupil looks toward the pointer
                 dc.DrawEllipse(PupilBrush, null, new Point(at.X + lx, at.Y + ly - h * 0.05), w * 0.26, h * 0.95);
                 dc.DrawEllipse(Glint, null, new Point(at.X + lx + w * 0.28, at.Y + ly - h * 0.45), w * 0.17, w * 0.17);
                 dc.Pop();
@@ -194,27 +191,29 @@ namespace MonitorDeck.UI
         // ---------------- the frame cache ----------------
 
         sealed class FramePic { public BitmapSource Picture; public Point Origin; public List<Eye> Eyes; }
-        static readonly Dictionary<(Anim, int), FramePic> Cache = new Dictionary<(Anim, int), FramePic>();
-        static double _cacheScale = -1;
+        // Frames for each skin, species and size in use (several pets can share them; unused sizes are dropped).
+        static readonly Dictionary<(string Look, PetKind Kind, double Scale, Anim A, int F), FramePic> Cache = new Dictionary<(string, PetKind, double, Anim, int), FramePic>();
 
-        static FramePic Get(Anim a, int f, double scale)
+        static FramePic Get(PetLook look, PetKind kind, Anim a, int f, double scale)
         {
             scale = Math.Round(scale * 20) / 20;
             lock (Cache)
             {
-                if (Math.Abs(scale - _cacheScale) > 0.001) { Cache.Clear(); _cacheScale = scale; }
-                if (Cache.TryGetValue((a, f), out var pic)) return pic;
-                pic = Render(a, f, scale);
-                Cache[(a, f)] = pic;
+                var key = (look.Id, kind, scale, a, f);
+                if (Cache.TryGetValue(key, out var pic)) return pic;
+                if (Cache.Count > 2400) Cache.Clear(); // a lot of sizes or skins came and went
+                pic = Render(look, kind, a, f, scale);
+                Cache[key] = pic;
                 return pic;
             }
         }
 
-        static FramePic Render(Anim a, int f, double s)
+        static FramePic Render(PetLook look, PetKind kind, Anim a, int f, double s)
         {
             double u = (double)f / Frames[a];
-            var rig = new Rig();
-            Pose(rig, a, u);
+            var rig = new Rig(look);
+            if (kind == PetKind.Cat) Pose(rig, a, u);
+            else RodentPose(rig, kind, a, u);
             int W = (int)Math.Ceiling(220 * s), H = (int)Math.Ceiling(240 * s);
             var origin = new Point(W / 2.0, H - 100 * s);
             var dv = new DrawingVisual();
@@ -236,25 +235,35 @@ namespace MonitorDeck.UI
         /// <summary>The parts of one frame, painted far to near, with a rim of light around the whole outline.</summary>
         sealed class Rig
         {
-            readonly List<(Geometry G, bool Far, Brush Fill)> _parts = new List<(Geometry, bool, Brush)>();
+            readonly PetLook _look;
+            readonly List<(Geometry G, bool Far, PartRole Role)> _parts = new List<(Geometry, bool, PartRole)>();
             readonly List<(Geometry Outer, Geometry Inner)> _ears = new List<(Geometry, Geometry)>();
             readonly List<(Point A, Point B)> _whiskers = new List<(Point, Point)>();
             readonly List<Geometry> _noses = new List<Geometry>();
             public readonly List<Eye> Eyes = new List<Eye>();
 
-            public void Far(Geometry g) => _parts.Add((g, true, FurFar));
-            public void Near(Geometry g) => _parts.Add((g, false, FurNear));
-            public void Ear(Geometry outer, Geometry inner) { _ears.Add((outer, inner)); _parts.Add((outer, false, FurNear)); }
+            public Rig(PetLook look) { _look = look; }
+
+            public void Far(Geometry g, PartRole role = PartRole.Body) => _parts.Add((g, true, role));
+            public void Near(Geometry g, PartRole role = PartRole.Body) => _parts.Add((g, false, role));
+            public void Ear(Geometry outer, Geometry inner) { _ears.Add((outer, inner)); _parts.Add((outer, false, PartRole.Ear)); }
+            public void Nose(Geometry g) => _noses.Add(g);
+            public void Whisker(Point a, Point b) => _whiskers.Add((a, b));
 
             public void Paint(DrawingContext dc)
             {
-                // Rim first under everything, so only the outer edge of the whole cat shows it.
-                foreach (var p in _parts) dc.DrawGeometry(null, RimPen, p.G);
-                foreach (var p in _parts.Where(p => p.Far)) dc.DrawGeometry(p.Fill, null, p.G);
-                foreach (var p in _parts.Where(p => !p.Far)) dc.DrawGeometry(p.Fill, Seam, p.G);
-                foreach (var e in _ears) dc.DrawGeometry(EarInner, null, e.Inner);
-                foreach (var n in _noses) dc.DrawGeometry(NoseBrush, null, n);
-                foreach (var w in _whiskers) dc.DrawLine(Whisker, w.A, w.B);
+                // Rim first under everything, so only the outer edge of the whole pet shows it.
+                foreach (var p in _parts) dc.DrawGeometry(null, _look.Rim, p.G);
+                foreach (var p in _parts.Where(p => p.Far)) dc.DrawGeometry(_look.FarFor(p.Role), null, p.G);
+                int i = 0;
+                foreach (var p in _parts.Where(p => !p.Far))
+                {
+                    dc.DrawGeometry(_look.NearFor(p.Role), _look.Seam, p.G);
+                    _look.PaintPattern(dc, p.G, p.Role, i++);
+                }
+                foreach (var e in _ears) dc.DrawGeometry(_look.EarBrush, null, e.Inner);
+                foreach (var n in _noses) dc.DrawGeometry(_look.NoseBrush, null, n);
+                foreach (var w in _whiskers) dc.DrawLine(_look.Whisker, w.A, w.B);
             }
 
             // ----- building blocks -----
@@ -339,7 +348,7 @@ namespace MonitorDeck.UI
                 var knee = Knee(hip, hock, 11, 10, -1);
                 var g = Tube(new[] { hip, knee, hock, new Point(paw.X - 0.5, paw.Y - 2) }, new[] { 8.2 * thick, 4.4, 3.1, 2.8 });
                 var p = Oval(new Point(paw.X + 1.2, paw.Y - 2), 4.4, 2.6);
-                if (far) { Far(g); Far(p); } else { Near(g); Near(p); }
+                if (far) { Far(g, PartRole.Leg); Far(p, PartRole.Leg); } else { Near(g, PartRole.Leg); Near(p, PartRole.Leg); }
             }
 
             /// <summary>A front leg: shoulder, elbow bending back, and a paw.</summary>
@@ -348,14 +357,14 @@ namespace MonitorDeck.UI
                 var elbow = Knee(shoulder, new Point(paw.X, paw.Y - 2), 10, 10, bend);
                 var g = Tube(new[] { shoulder, elbow, new Point(paw.X, paw.Y - 2) }, new[] { 5.8, 3.7, 2.9 });
                 var p = Oval(new Point(paw.X + 1.2, paw.Y - 2), 4, 2.5);
-                if (far) { Far(g); Far(p); } else { Near(g); Near(p); }
+                if (far) { Far(g, PartRole.Leg); Far(p, PartRole.Leg); } else { Near(g, PartRole.Leg); Near(p, PartRole.Leg); }
             }
 
-            public void Tail(IList<Point> pts, bool far = false)
+            public void Tail(IList<Point> pts, bool far = false, IList<double> radii = null)
             {
-                var r = Enumerable.Range(0, pts.Count).Select(i => 4.4 - 2.2 * i / (pts.Count - 1.0)).ToList();
+                var r = radii ?? Enumerable.Range(0, pts.Count).Select(i => 4.4 - 2.2 * i / (pts.Count - 1.0)).ToList();
                 var g = Tube(pts, r, 34);
-                if (far) Far(g); else Near(g);
+                if (far) Far(g, PartRole.Tail); else Near(g, PartRole.Tail);
             }
 
             /// <summary>A head seen from the side (facing right): skull, cheek, muzzle, ears, nose, whiskers and one eye.</summary>
@@ -365,11 +374,11 @@ namespace MonitorDeck.UI
                 Point P(double x, double y) => m.Transform(new Point(c.X + x, c.Y + y));
                 // Far ear first (behind), then the head, then the near ear.
                 EarShape(P(-1.5, -7.5), tilt - 8 - earsBack, 0.92, far: true);
-                Near(Tube(new[] { P(-6.5, 0.5), P(-1, -1.2), P(4.5, 0.6), P(8.6, 2.8) }, new[] { 8.6, 10.2, 8.2, 5.2 }));
-                Near(Oval(P(7.6, 4.6), 4.6, 3.6, tilt + 8)); // muzzle and chin
+                Near(Tube(new[] { P(-6.5, 0.5), P(-1, -1.2), P(4.5, 0.6), P(8.6, 2.8) }, new[] { 8.6, 10.2, 8.2, 5.2 }), PartRole.Head);
+                Near(Oval(P(7.6, 4.6), 4.6, 3.6, tilt + 8), PartRole.Muzzle); // muzzle and chin
                 EarShape(P(-5.5, -7.2), tilt - 22 - earsBack, 1.0, far: false);
-                _noses.Add(NoseAt(P(12.4, 2.4), 1.7, tilt));
-                for (int i = 0; i < 3; i++) _whiskers.Add((P(9.5, 4.6 + i * 0.8), P(20 + i * 0.5, 2.5 + i * 3.4)));
+                Nose(NoseAt(P(12.4, 2.4), 1.7, tilt));
+                for (int i = 0; i < 3; i++) Whisker(P(9.5, 4.6 + i * 0.8), P(20 + i * 0.5, 2.5 + i * 3.4));
                 Eyes.Add(new Eye { At = P(5.4, -1.4), Size = 3.1, Angle = tilt, Closed = closed });
             }
 
@@ -380,9 +389,9 @@ namespace MonitorDeck.UI
                 Point P(double x, double y) => m.Transform(new Point(c.X + x, c.Y + y));
                 EarShape(P(-6.4, -7), tilt - 22, 1.0, far: false);
                 EarShape(P(6.4, -7), tilt + 22, 1.0, far: false);
-                Near(Tube(new[] { P(-5.5, 0.5), P(0, -0.8), P(5.5, 0.5) }, new[] { 9.6, 10.4, 9.6 }));
-                Near(Oval(P(0, 5.4), 5.6, 3.8, tilt)); // muzzle
-                _noses.Add(NoseAt(P(0, 2.8), 1.8, tilt));
+                Near(Tube(new[] { P(-5.5, 0.5), P(0, -0.8), P(5.5, 0.5) }, new[] { 9.6, 10.4, 9.6 }), PartRole.Head);
+                Near(Oval(P(0, 5.4), 5.6, 3.8, tilt), PartRole.Muzzle); // muzzle
+                Nose(NoseAt(P(0, 2.8), 1.8, tilt));
                 for (int side = -1; side <= 1; side += 2)
                     for (int i = 0; i < 3; i++) _whiskers.Add((P(side * 3.4, 4.6 + i * 0.7), P(side * (16 + i), 2 + i * 3.4)));
                 Eyes.Add(new Eye { At = P(-4.4, -1.4), Size = 3.3, Angle = tilt - 1, Closed = closed });
@@ -411,11 +420,11 @@ namespace MonitorDeck.UI
                     ctx.QuadraticBezierTo(Q(0, 1.4), Q(-2.6, 0.5), true, true);
                 }
                 inner.Freeze();
-                if (far) { Far(outer); return; }
+                if (far) { Far(outer, PartRole.Ear); return; }
                 Ear(outer, inner);
             }
 
-            static Geometry NoseAt(Point p, double s, double angle)
+            public static Geometry NoseAt(Point p, double s, double angle)
             {
                 var g = new StreamGeometry();
                 using (var ctx = g.Open())
