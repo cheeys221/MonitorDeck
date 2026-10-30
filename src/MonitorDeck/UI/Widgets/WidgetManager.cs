@@ -244,8 +244,8 @@ namespace MonitorDeck.UI.Widgets
             foreach (var c in _dirty)
             {
                 if (!_windows.TryGetValue(c, out var w)) continue;
-                if (w.Glass == WidgetWindow.WantsGlass(c)) { w.Rebuild(); continue; }
-                // Switching glass on or off needs a fresh window.
+                if (w.Glass == WidgetWindow.WantsGlass(c) && w.IsWeb == WidgetWindow.IsWebType(c)) { w.Rebuild(); continue; }
+                // Switching glass on or off (or to or from a web page) needs a fresh window.
                 w.Close();
                 _windows.Remove(c);
             }

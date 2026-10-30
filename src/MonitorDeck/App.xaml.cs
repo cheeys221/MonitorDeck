@@ -71,6 +71,15 @@ namespace MonitorDeck
                 Shutdown();
                 return;
             }
+            // Test builds: run a web page widget off-screen and report on it (--web-test <folder> [url]).
+            int webArg = Array.IndexOf(e.Args, "--web-test");
+            if (webArg >= 0 && webArg + 1 < e.Args.Length)
+            {
+                ShutdownMode = ShutdownMode.OnExplicitShutdown;
+                var url = webArg + 2 < e.Args.Length ? e.Args[webArg + 2] : null;
+                Dispatcher.BeginInvoke(new Action(async () => { await UI.Widgets.WebTest.Run(e.Args[webArg + 1], url); Shutdown(); }));
+                return;
+            }
             int wlArg = Array.IndexOf(e.Args, "--weather-live");
             if (wlArg >= 0 && wlArg + 2 < e.Args.Length)
             {

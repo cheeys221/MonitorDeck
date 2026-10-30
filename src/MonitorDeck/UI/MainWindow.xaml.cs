@@ -1365,6 +1365,14 @@ namespace MonitorDeck.UI
             RefreshWidget(c);
         }
 
+        /// <summary>Web page widget: one-click AI chat sites.</summary>
+        void WidgetWebPick_Click(object sender, RoutedEventArgs e)
+        {
+            if (SelectedWidget is not WidgetConfig c || sender is not Button b) return;
+            c.Text = b.Tag as string;
+            c.Title = b.Content as string;
+        }
+
         /// <summary>The launcher list isn't a watched property, so nudge the widget to redraw.</summary>
         static void RefreshWidget(WidgetConfig c)
         {

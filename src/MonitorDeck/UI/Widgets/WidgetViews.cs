@@ -37,10 +37,12 @@ namespace MonitorDeck.UI.Widgets
         public virtual Thickness Padding => new Thickness(18, 14, 18, 16);
         public virtual bool NeedsFocus => false;
 
-        public static WidgetView Create(WidgetConfig c, WidgetManager m)
+        /// <summary>Builds the view for a widget. A web page passes its browser on from <paramref name="previous"/>, so redraws don't reload the page.</summary>
+        public static WidgetView Create(WidgetConfig c, WidgetManager m, WidgetView previous = null)
         {
             WidgetView v = c.Type switch
             {
+                WidgetConfig.Web => new WebPageView(previous as WebPageView),
                 WidgetConfig.Calendar => new CalendarView(),
                 WidgetConfig.SystemMonitor => new SystemView(),
                 WidgetConfig.Disks => new DisksView(),
@@ -84,7 +86,7 @@ namespace MonitorDeck.UI.Widgets
         /// </summary>
         public static bool Flowing(string type) => type == WidgetConfig.Note || type == WidgetConfig.Custom || type == WidgetConfig.Todo
             || type == WidgetConfig.Clipboard || type == WidgetConfig.News || type == WidgetConfig.Photo || type == WidgetConfig.Launcher
-            || type == WidgetConfig.FolderBox || type == WidgetConfig.StatusBoard;
+            || type == WidgetConfig.FolderBox || type == WidgetConfig.StatusBoard || type == WidgetConfig.Web;
 
         /// <summary>Lets the content stretch to the box the widget was resized to.</summary>
         public virtual void FitToBox()

@@ -50,19 +50,27 @@ namespace MonitorDeck.UI.Widgets
         /// their own rounded card and shadow. A window can't switch between the two after it's created.
         /// </summary>
         public bool Glass { get; }
-        public static bool WantsGlass(WidgetConfig c) => c.Blur && c.Opacity > 0 && Theme.TransparencyEnabled;
+        public static bool WantsGlass(WidgetConfig c) => c.Blur && c.Opacity > 0 && Theme.TransparencyEnabled && !IsWebType(c);
+
+        /// <summary>
+        /// A web page widget hosts a real browser window, which can't draw inside a see-through window,
+        /// so it gets an ordinary solid window with Windows' own rounded corners and shadow.
+        /// </summary>
+        public bool IsWeb { get; }
+        public static bool IsWebType(WidgetConfig c) => c.Type == WidgetConfig.Web;
 
         public WidgetWindow(WidgetManager manager, WidgetConfig config)
         {
             _manager = manager;
             Config = config;
             Glass = WantsGlass(config);
-            Title = "MonitorDeck widget";
+            IsWeb = IsWebType(config);
+            Title = IsWeb ? "MonitorDeck web widget" : "MonitorDeck widget";
             WindowStyle = WindowStyle.None;
             ResizeMode = ResizeMode.CanResize; // resized by dragging any edge (see WM_NCHITTEST below)
-            MinWidth = 80;
-            MinHeight = 50;
-            AllowsTransparency = true;
+            MinWidth = IsWeb ? 220 : 80;
+            MinHeight = IsWeb ? 160 : 50;
+            AllowsTransparency = !IsWeb;
             Background = Brushes.Transparent;
             ShowInTaskbar = false;
             ShowActivated = false;
@@ -94,14 +102,21 @@ namespace MonitorDeck.UI.Widgets
 
         public void Rebuild()
         {
-            _view?.Dispose();
-            _view = WidgetView.Create(Config, _manager);
+            var old = _view;
+            _view = WidgetView.Create(Config, _manager, old); // a web page takes over the old browser
+            old?.Dispose();
             Topmost = !OnDesktop;
 
             var bg = Parse(Config.Background, Color.FromRgb(0x1B, 0x1D, 0x24));
             byte alpha = (byte)Math.Round(Math.Clamp(Config.Opacity, 0, 100) * 2.55);
             double corner = Math.Clamp(Config.Corner, 0, 60);
             bool glass = Glass;
+
+            if (IsWeb)
+            {
+                RebuildWeb(bg);
+                return;
+            }
 
             _card.CornerRadius = new CornerRadius(glass ? 0 : corner);
             _card.Padding = _view.Padding;
@@ -155,6 +170,32 @@ namespace MonitorDeck.UI.Widgets
             ApplyLayer();
             ApplyBackdrop();
             Tick(_manager.Stats, DateTime.Now);
+        }
+
+        /// <summary>Web page widget: always a box you size; the size setting zooms the page instead of the window.</summary>
+        void RebuildWeb(Color bg)
+        {
+            if (Config.BoxWidth <= 0 || Config.BoxHeight <= 0) { Config.BoxWidth = 420; Config.BoxHeight = 600; }
+            var solid = new SolidColorBrush(Color.FromRgb(bg.R, bg.G, bg.B));
+            Background = solid;
+            _card.Background = solid;
+            _card.CornerRadius = new CornerRadius(0);
+            _card.BorderThickness = new Thickness(0);
+            _card.Padding = _view.Padding;
+            _card.ClipToBounds = true;
+            _shadow.Visibility = Visibility.Collapsed;
+            _outer.Margin = new Thickness(0);
+            _outer.LayoutTransform = Transform.Identity;
+            _view.FitToBox();
+            _card.Child = _view.Root;
+            if (!_sizing)
+            {
+                SizeToContent = SizeToContent.Manual;
+                Width = Config.BoxWidth;
+                Height = Config.BoxHeight;
+            }
+            ApplyLayer();
+            ApplyBackdrop();
         }
 
         // ---------------- resizing from any edge or corner ----------------
@@ -242,6 +283,8 @@ namespace MonitorDeck.UI.Widgets
             // A sizing frame lets Windows do the resizing (no frame is drawn: the window is see-through).
             SetWindowLongPtr(_hwnd, Win32.GWL_STYLE, new IntPtr(Win32.GetStyle(_hwnd) | 0x40000 /* WS_THICKFRAME */));
             HwndSource.FromHwnd(_hwnd)?.AddHook(WndProc);
+            // Web widgets are ordinary windows: ask Windows to recalculate the frame, which WndProc removes.
+            if (IsWeb) Win32.SetWindowPos(_hwnd, IntPtr.Zero, 0, 0, 0, 0, Win32.SWP_NOMOVE | Win32.SWP_NOSIZE | Win32.SWP_NOZORDER | Win32.SWP_NOACTIVATE | 0x20 /* SWP_FRAMECHANGED */);
             ApplyLayer();
             ApplyBackdrop();
         }
@@ -261,6 +304,7 @@ namespace MonitorDeck.UI.Widgets
         void ApplyBackdrop()
         {
             if (_hwnd == IntPtr.Zero) return;
+            if (IsWeb) { Theme.SetCorners(_hwnd, Config.Corner <= 0 ? 1 : Config.Corner < 6 ? 3 : 2); return; }
             if (!Glass) return;
             var bg = Parse(Config.Background, Color.FromRgb(0x1B, 0x1D, 0x24));
             // The tint strength comes from the opacity setting; low values are more see-through.
@@ -283,6 +327,8 @@ namespace MonitorDeck.UI.Widgets
                     Marshal.StructureToPtr(pos, lParam, false);
                 }
             }
+            // Web widgets: the whole window is content, with no frame drawn around it.
+            if (msg == 0x83 /* WM_NCCALCSIZE */ && IsWeb && wParam != IntPtr.Zero) { handled = true; return IntPtr.Zero; }
             if (msg == WM_NCHITTEST)
             {
                 long lp = lParam.ToInt64();
@@ -304,9 +350,12 @@ namespace MonitorDeck.UI.Widgets
 
         // ---------------- position ----------------
 
+        /// <summary>Test builds: leave the window where it is (off-screen) instead of placing it.</summary>
+        internal bool StayPut { get; set; }
+
         void PlaceInitially()
         {
-            if (_hwnd == IntPtr.Zero) return;
+            if (_hwnd == IntPtr.Zero || StayPut) return;
             Win32.GetWindowRect(_hwnd, out var r);
             int x, y;
             if (Config.X is int cx && Config.Y is int cy && IsOnScreen(cx, cy, r.Width, r.Height)) { x = cx; y = cy; }
@@ -367,7 +416,7 @@ namespace MonitorDeck.UI.Widgets
             menu.Items.Add(Menus.Toggle("Always on top", Menus.Pin, !OnDesktop, () => Config.Layer = OnDesktop ? "Always on top" : "On the desktop"));
             menu.Items.Add(Menus.Item("Bigger", "\uE8A3", () => ResizeBy(1.1), "Ctrl+Wheel"));
             menu.Items.Add(Menus.Item("Smaller", "\uE71F", () => ResizeBy(1 / 1.1)));
-            if (Config.BoxWidth > 0 && Config.BoxHeight > 0)
+            if (Config.BoxWidth > 0 && Config.BoxHeight > 0 && !IsWeb)
                 menu.Items.Add(Menus.Item("Fit to content", "\uE9A6", () => { Config.BoxWidth = 0; Config.BoxHeight = 0; _manager.SavePositions(); }));
             menu.Items.Add(Menus.Line());
             menu.Items.Add(Menus.Item("Add another widget", "", () => _manager.Engine.ShowSettings("PageWidgets")));
