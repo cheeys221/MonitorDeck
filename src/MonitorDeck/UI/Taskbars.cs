@@ -1675,6 +1675,9 @@ namespace MonitorDeck.UI
 
         void SetAppBarPos(int t)
         {
+            // A position notice queued just before this bar closed (bars closing during a rebuild notify
+            // each other) must not touch the closed window or re-reserve its space.
+            if (IsClosed || !_appBarRegistered) return;
             uint edge = _s.Edge switch { "Top" => 1u, "Left" => 0u, "Right" => 2u, _ => 3u };
             var abd = new APPBARDATA { cbSize = Marshal.SizeOf<APPBARDATA>(), hWnd = Hwnd, uEdge = edge, rc = _monitor.Bounds };
             void Fit()
@@ -1867,6 +1870,8 @@ namespace MonitorDeck.UI
 
         protected override void OnClosed(EventArgs e)
         {
+            // Stop reacting to app bar notices; unregistering below sends some of its own.
+            _appBarMessage = 0;
             if (_slideTick != null) { CompositionTarget.Rendering -= _slideTick; _slideTick = null; }
             _extrasTimer.Stop();
             _weatherTimer.Stop();

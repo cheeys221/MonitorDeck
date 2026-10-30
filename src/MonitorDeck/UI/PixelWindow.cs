@@ -15,6 +15,9 @@ namespace MonitorDeck.UI
         RECT? _target;
         public IntPtr Hwnd { get; private set; }
 
+        /// <summary>True once the window has closed; a closed WPF window can never be shown again.</summary>
+        public bool IsClosed { get; private set; }
+
         public PixelWindow()
         {
             WindowStyle = WindowStyle.None;
@@ -42,6 +45,8 @@ namespace MonitorDeck.UI
 
         public void PlaceAt(RECT r)
         {
+            // Late callbacks (timers, queued app bar notices) may still ask a closed window to move.
+            if (IsClosed) return;
             _target = r;
             if (!IsVisible)
             {
@@ -53,10 +58,16 @@ namespace MonitorDeck.UI
 
         void ApplyPlacement()
         {
-            if (_target is not RECT r || Hwnd == IntPtr.Zero) return;
+            if (IsClosed || _target is not RECT r || Hwnd == IntPtr.Zero) return;
             if (!MayShow && !Win32.IsWindowVisible(Hwnd)) return;
             Win32.SetWindowPos(Hwnd, Topmost ? Win32.HWND_TOPMOST : IntPtr.Zero, r.Left, r.Top, r.Width, r.Height,
                 Win32.SWP_NOACTIVATE | Win32.SWP_SHOWWINDOW | (Topmost ? 0 : Win32.SWP_NOZORDER));
+        }
+
+        protected override void OnClosed(EventArgs e)
+        {
+            IsClosed = true;
+            base.OnClosed(e);
         }
 
         protected virtual IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
