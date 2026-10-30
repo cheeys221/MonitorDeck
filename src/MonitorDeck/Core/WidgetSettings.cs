@@ -30,6 +30,9 @@ namespace MonitorDeck.Core
 
         public static readonly string[] Types = { Clock, Calendar, SystemMonitor, Disks, Network, Battery, Note, Launcher, Countdown, Photo, Weather,
             Media, Todo, Clipboard, Temps, News, Timer, WorldClock, FolderBox, StatusBoard, Web, Custom };
+        /// <summary>Dark frosted glass for web page widgets.</summary>
+        public const string WebGlassTint = "#0C0D10";
+        public const int WebGlassOpacity = 72;
         public static readonly string[] Layers = { "On the desktop", "Always on top" };
         public static readonly string[] ClockStyles = { "Digital", "Analog" };
         public static readonly string[] Alignments = { "Left", "Center", "Right" };
@@ -110,7 +113,7 @@ namespace MonitorDeck.Core
                     break;
                 case Web:
                     w.Title = "ChatGPT"; w.Text = "https://chatgpt.com/";
-                    w.Background = "#1E212A"; w.Opacity = 100; w.Blur = false; w.Corner = 12;
+                    w.Background = WebGlassTint; w.Opacity = WebGlassOpacity; w.Blur = true; w.Corner = 12;
                     w.BoxWidth = 420; w.BoxHeight = 600;
                     break;
                 case WorldClock: w.Items.Add("GMT Standard Time"); w.Items.Add("Eastern Standard Time"); w.Items.Add("Tokyo Standard Time"); break;

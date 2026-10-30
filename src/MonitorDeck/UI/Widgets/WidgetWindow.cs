@@ -8,6 +8,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
+using System.Windows.Shell;
 using MonitorDeck.Core;
 using MonitorDeck.Native;
 
@@ -95,6 +96,7 @@ namespace MonitorDeck.UI.Widgets
             MouseMove += OnMouseMove;
             MouseRightButtonUp += (s, e) => { if (!e.Handled) { ShowMenu(); e.Handled = true; } };
             PreviewMouseWheel += OnWheel;
+            if (IsWeb) Config.PropertyChanged += OnWebLockChanged;
             Rebuild();
         }
 
@@ -172,13 +174,32 @@ namespace MonitorDeck.UI.Widgets
             Tick(_manager.Stats, DateTime.Now);
         }
 
+        /// <summary>Web widgets get Windows' acrylic blur behind a tint (they're ordinary windows, so this can change on the fly).</summary>
+        bool WebGlass => Config.Blur && Config.Opacity < 100 && Theme.TransparencyEnabled;
+
         /// <summary>Web page widget: always a box you size; the size setting zooms the page instead of the window.</summary>
         void RebuildWeb(Color bg)
         {
             if (Config.BoxWidth <= 0 || Config.BoxHeight <= 0) { Config.BoxWidth = 420; Config.BoxHeight = 600; }
+            // Web widgets made by 0.19.0 were solid grey; move them to the dark frosted-glass look.
+            if (Config.Background == "#1E212A" && Config.Opacity == 100 && !Config.Blur)
+            {
+                Config.Background = WidgetConfig.WebGlassTint;
+                Config.Opacity = WidgetConfig.WebGlassOpacity;
+                Config.Blur = true;
+                bg = Parse(Config.Background, bg);
+            }
+            bool glass = WebGlass;
             var solid = new SolidColorBrush(Color.FromRgb(bg.R, bg.G, bg.B));
-            Background = solid;
-            _card.Background = solid;
+            Background = glass ? Brushes.Transparent : solid;
+            _card.Background = glass ? Brushes.Transparent : solid;
+            if (_hwnd != IntPtr.Zero && HwndSource.FromHwnd(_hwnd) is HwndSource src && src.CompositionTarget != null)
+                src.CompositionTarget.BackgroundColor = glass ? Colors.Transparent : Color.FromRgb(bg.R, bg.G, bg.B);
+            WindowChrome.SetWindowChrome(this, new WindowChrome
+            {
+                CaptionHeight = 0, GlassFrameThickness = new Thickness(-1), CornerRadius = new CornerRadius(0),
+                ResizeBorderThickness = new Thickness(Config.Locked ? 0 : 7), UseAeroCaptionButtons = false,
+            });
             _card.CornerRadius = new CornerRadius(0);
             _card.BorderThickness = new Thickness(0);
             _card.Padding = _view.Padding;
@@ -283,8 +304,7 @@ namespace MonitorDeck.UI.Widgets
             // A sizing frame lets Windows do the resizing (no frame is drawn: the window is see-through).
             SetWindowLongPtr(_hwnd, Win32.GWL_STYLE, new IntPtr(Win32.GetStyle(_hwnd) | 0x40000 /* WS_THICKFRAME */));
             HwndSource.FromHwnd(_hwnd)?.AddHook(WndProc);
-            // Web widgets are ordinary windows: ask Windows to recalculate the frame, which WndProc removes.
-            if (IsWeb) Win32.SetWindowPos(_hwnd, IntPtr.Zero, 0, 0, 0, 0, Win32.SWP_NOMOVE | Win32.SWP_NOSIZE | Win32.SWP_NOZORDER | Win32.SWP_NOACTIVATE | 0x20 /* SWP_FRAMECHANGED */);
+            if (IsWeb) RebuildWeb(Parse(Config.Background, Color.FromRgb(0x10, 0x11, 0x14)));
             ApplyLayer();
             ApplyBackdrop();
         }
@@ -304,7 +324,16 @@ namespace MonitorDeck.UI.Widgets
         void ApplyBackdrop()
         {
             if (_hwnd == IntPtr.Zero) return;
-            if (IsWeb) { Theme.SetCorners(_hwnd, Config.Corner <= 0 ? 1 : Config.Corner < 6 ? 3 : 2); return; }
+            if (IsWeb)
+            {
+                Theme.SetCorners(_hwnd, Config.Corner <= 0 ? 1 : Config.Corner < 6 ? 3 : 2);
+                // A faint dark edge instead of Windows' light one.
+                var tint = Parse(Config.Background, Color.FromRgb(0x10, 0x11, 0x14));
+                Theme.SetBorderColor(_hwnd, 0x00302C2A);
+                if (WebGlass) Theme.SetBackdrop(_hwnd, Theme.Backdrop.Acrylic, (byte)Math.Round(Math.Clamp(Config.Opacity, 1, 100) * 2.55), tint.R, tint.G, tint.B);
+                else Theme.SetBackdrop(_hwnd, Theme.Backdrop.None, 0, 0, 0, 0);
+                return;
+            }
             if (!Glass) return;
             var bg = Parse(Config.Background, Color.FromRgb(0x1B, 0x1D, 0x24));
             // The tint strength comes from the opacity setting; low values are more see-through.
@@ -327,8 +356,6 @@ namespace MonitorDeck.UI.Widgets
                     Marshal.StructureToPtr(pos, lParam, false);
                 }
             }
-            // Web widgets: the whole window is content, with no frame drawn around it.
-            if (msg == 0x83 /* WM_NCCALCSIZE */ && IsWeb && wParam != IntPtr.Zero) { handled = true; return IntPtr.Zero; }
             if (msg == WM_NCHITTEST)
             {
                 long lp = lParam.ToInt64();
@@ -442,8 +469,16 @@ namespace MonitorDeck.UI.Widgets
             _outer.BeginAnimation(OpacityProperty, a);
         }
 
+        /// <summary>Web widgets: Windows' frame handles the resize edges, so switch them off while locked.</summary>
+        void OnWebLockChanged(object sender, System.ComponentModel.PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName != nameof(WidgetConfig.Locked) || WindowChrome.GetWindowChrome(this) is not WindowChrome chrome) return;
+            chrome.ResizeBorderThickness = new Thickness(Config.Locked ? 0 : 7);
+        }
+
         protected override void OnClosed(EventArgs e)
         {
+            if (IsWeb) Config.PropertyChanged -= OnWebLockChanged;
             _view?.Dispose();
             base.OnClosed(e);
         }

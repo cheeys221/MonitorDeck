@@ -98,6 +98,10 @@ namespace MonitorDeck.UI.Widgets
                 // A click in the page should let the widget take keyboard focus (1 = activate, 3 = don't).
                 var act = SendMessage(h, 0x21, h, new IntPtr((0x201 << 16) | 1)).ToInt64();
                 Line("mouse-activate on page: " + act);
+                cfg.Locked = true; await Task.Delay(300);
+                Line("locked: right edge hit " + Hit(wr.Right - 2, cy));
+                cfg.Locked = false; await Task.Delay(300);
+                Line("frame on activate handled by WPF chrome: " + (System.Windows.Shell.WindowChrome.GetWindowChrome(ww) != null) + ", tint " + cfg.Background + " opacity " + cfg.Opacity + " glass " + cfg.Blur);
                 using (var bmp = new System.Drawing.Bitmap(wr.Width, wr.Height))
                 {
                     using (var g = System.Drawing.Graphics.FromImage(bmp))

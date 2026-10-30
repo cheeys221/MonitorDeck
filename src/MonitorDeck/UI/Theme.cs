@@ -46,6 +46,13 @@ namespace MonitorDeck.UI
             DwmSetWindowAttribute(h, DWMWA_CAPTION_COLOR, ref caption, sizeof(int));
         }
 
+        /// <summary>Windows 11's thin window border: a color as 0x00BBGGRR, or 0xFFFFFFFE for none.</summary>
+        public static void SetBorderColor(IntPtr h, uint color)
+        {
+            int c = unchecked((int)color);
+            DwmSetWindowAttribute(h, 34 /* DWMWA_BORDER_COLOR */, ref c, sizeof(int));
+        }
+
         /// <summary>0 = default, 1 = square, 2 = round, 3 = small round (Windows 11).</summary>
         public static void SetCorners(IntPtr h, int preference)
         {
