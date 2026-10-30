@@ -1715,6 +1715,7 @@
                                             </StackPanel>
                                             <CheckBox Content="Let it swat windows (cats; nudges them a few pixels)" IsChecked="{Binding SwatWindows}" Margin="0,8,0,0"/>
                                             <CheckBox Content="Let it hunt my pointer (shake the mouse to get it back; Esc always frees it)" IsChecked="{Binding PlayWithPointer}"/>
+                                            <CheckBox Content="Let it explore inside apps (walks on messages, bats at words and buttons; never clicks them)" IsChecked="{Binding ExploreApps}"/>
                                         </StackPanel>
                                         <Border Grid.Column="1" Width="150" Height="150" CornerRadius="10" Background="{DynamicResource SurfaceRaisedBrush}" VerticalAlignment="Top" Margin="10,0,0,0">
                                             <Image x:Name="PetPreview" Stretch="Uniform" Margin="6"/>

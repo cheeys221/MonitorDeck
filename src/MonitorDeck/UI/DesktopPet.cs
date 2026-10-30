@@ -27,6 +27,7 @@ namespace MonitorDeck.UI
             public PetWindow Win;
             public string Voice = "Cat";
             public double Size = 1;
+            public bool Explore = true;
         }
 
         Thread _thread;
@@ -46,6 +47,11 @@ namespace MonitorDeck.UI
         bool _leftWasDown;
         Vector _lastPull;
         readonly List<double> _reversals = new List<double>();
+        // Inside apps: what the pets can walk on and bat at, and the jiggles playing now.
+        AppUiScanner _ui;
+        readonly Dictionary<string, RECT> _bitRects = new Dictionary<string, RECT>();
+        readonly HashSet<IntPtr> _effects = new HashSet<IntPtr>();
+        int _wobbling;
 
         /// <summary>Starts or stops the camera watcher (only while pets are shown and the setting is on).</summary>
         void SetCamera(bool on)
@@ -79,7 +85,7 @@ namespace MonitorDeck.UI
             // A copy of what each shown pet should be (the settings object belongs to the main thread).
             var wanted = s.Pets.Where(p => p.Show).Select(p => (p.Id, Kind: PetKinds.Parse(p.Species),
                 Look: PetLook.For(PetKinds.Parse(p.Species), p.Skin, p.Fur, p.Belly, p.Pattern, p.Pattern2, p.Marking, p.Eyes),
-                p.Picture, p.Voice, Size: p.Size / 100.0, Activity: p.Activity / 100.0, p.SwatWindows, p.PlayWithPointer)).ToList();
+                p.Picture, p.Voice, Size: p.Size / 100.0, Activity: p.Activity / 100.0, p.SwatWindows, p.PlayWithPointer, p.ExploreApps)).ToList();
             EnsureThread();
             _d.BeginInvoke(new Action(() =>
             {
@@ -122,6 +128,7 @@ namespace MonitorDeck.UI
                     if (!w.PlayWithPointer && _holder == pet) { pet.Brain.LetGo(); _holder = null; _lastSet = null; }
                     pet.Voice = w.Voice;
                     pet.Size = w.Size;
+                    pet.Explore = w.ExploreApps;
                     n++;
                 }
                 SetCamera(camera);
@@ -168,6 +175,8 @@ namespace MonitorDeck.UI
                 _sounds = null;
                 _lastSet = null;
                 _holder = null;
+                _ui?.Dispose();
+                _ui = null;
             }));
         }
 
@@ -276,7 +285,7 @@ namespace MonitorDeck.UI
         /// </summary>
         void Stack()
         {
-            var petWindows = new HashSet<IntPtr>(_pets.Select(p => p.Win.Handle));
+            var petWindows = new HashSet<IntPtr>(_pets.Select(p => p.Win.Handle).Concat(_effects)); // jiggles stay under the pets
             var plan = new List<(PetWindow Win, IntPtr After, bool Top)>();
             foreach (var g in _pets.GroupBy(p =>
             {
@@ -322,12 +331,14 @@ namespace MonitorDeck.UI
                 bool nudge = h != IntPtr.Zero && !WindowUtil.IsOwn(h) && !Win32.IsZoomed(h) && WindowUtil.IsAppWindow(h);
                 return (w.Key, w.R, nudge);
             }).ToList();
+            var (appSurfaces, bits) = InsideApps(wins, bars, surfaces);
             var full = Weather.FullScreenFrame();
             foreach (var pet in _pets)
             {
                 var b = pet.Brain;
                 b.Screens = screens;
-                b.Surfaces = surfaces;
+                b.Surfaces = pet.Explore ? appSurfaces : surfaces;
+                b.Bits = pet.Explore ? bits : NoBits;
                 b.Windows = windows;
                 b.Resync();
                 // Size follows the screen's scale where the pet is.
@@ -340,9 +351,91 @@ namespace MonitorDeck.UI
 
         static IntPtr KeyHandle(string key) => key != null && key.StartsWith("w:") && long.TryParse(key.Substring(2), out var v) ? new IntPtr(v) : IntPtr.Zero;
 
+        static readonly List<(string, RECT)> NoBits = new List<(string, RECT)>();
+
+        /// <summary>
+        /// Inside apps: asks the reader about the app windows the exploring pets are in or near (front-most first, at most
+        /// three), and turns what it found into ledges (the uncovered parts of their tops) and bits to bat at.
+        /// </summary>
+        (List<WeatherSim.Surface> Surfaces, List<(string, RECT)> Bits) InsideApps(List<(string Key, RECT R)> wins, List<(string Key, RECT R)> bars, List<WeatherSim.Surface> surfaces)
+        {
+            if (!_pets.Any(p => p.Explore))
+            {
+                if (_ui != null) { _ui.Dispose(); _ui = null; }
+                return (surfaces, NoBits);
+            }
+            _ui ??= new AppUiScanner();
+            var hosts = new List<(int Z, IntPtr H, RECT R)>();
+            for (int k = 0; k < wins.Count && hosts.Count < 3; k++)
+            {
+                var h = KeyHandle(wins[k].Key);
+                if (h == IntPtr.Zero || WindowUtil.IsOwn(h) || !WindowUtil.IsAppWindow(h)) continue;
+                var r = wins[k].R;
+                if (_pets.Any(p => p.Explore && (CatBrain.WindowOf(p.Brain.Key) == wins[k].Key || Distance(r, p.Brain.X, p.Brain.Y) < 450 * p.Brain.Scale)))
+                    hosts.Add((k, h, r));
+            }
+            _ui.Want(hosts.Select(x => x.H));
+            var list = new List<WeatherSim.Surface>(surfaces);
+            var bits = new List<(string, RECT)>();
+            _bitRects.Clear();
+            var barRects = bars.Select(b => b.R).ToList();
+            foreach (var (k, h, r) in hosts)
+            {
+                var items = _ui.Get(h);
+                if (items == null) continue;
+                var above = barRects.Concat(wins.Take(k).Select(w => w.R)).ToList();
+                foreach (var it in items)
+                {
+                    if (it.Ledge) Weather.AddExposedEdge(list, it.Key, it.R, 4, above);
+                    int cx = (it.R.Left + it.R.Right) / 2, cy = (it.R.Top + it.R.Bottom) / 2;
+                    if (it.Bit && !above.Any(o => o.Contains(cx, cy))) { bits.Add((it.Key, it.R)); _bitRects[it.Key] = it.R; }
+                }
+            }
+            return (list, bits);
+        }
+
+        static double Distance(RECT r, double x, double y)
+        {
+            double dx = x < r.Left ? r.Left - x : x > r.Right ? x - r.Right : 0;
+            double dy = y < r.Top ? r.Top - y : y > r.Bottom ? y - r.Bottom : 0;
+            return Math.Sqrt(dx * dx + dy * dy);
+        }
+
+        /// <summary>A pet batted at a bit of an app: a copy of it jiggles where it is (the app itself is never touched).</summary>
+        void Wobble(string key, int dir)
+        {
+            if (_wobbling >= 3 || !_bitRects.TryGetValue(key, out var r)) return;
+            var host = KeyHandle(CatBrain.WindowOf(key));
+            if (host == IntPtr.Zero || !Win32.IsWindow(host)) return;
+            _wobbling++;
+            var d = _d;
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                AppBitWobble.Shot shot = null;
+                try { shot = AppBitWobble.Capture(host, r); } catch (Exception ex) { Log.Error(ex, "Pet bat"); }
+                d?.BeginInvoke(new Action(() =>
+                {
+                    if (shot == null || !_running) { _wobbling--; return; }
+                    try
+                    {
+                        // Just above the app's window: under the window in front of it (not counting pets and other jiggles).
+                        var above = Win32.GetWindow(host, 3 /* GW_HWNDPREV */);
+                        var skip = new HashSet<IntPtr>(_pets.Select(p => p.Win.Handle).Concat(_effects));
+                        while (above != IntPtr.Zero && skip.Contains(above)) above = Win32.GetWindow(above, 3);
+                        var w = new AppBitWobble(shot, dir);
+                        w.Play(host, above, () => { _effects.Remove(w.Hwnd); _wobbling--; });
+                        _effects.Add(w.Hwnd);
+                        _lastStack = ""; // put the pets back on top of it
+                    }
+                    catch (Exception ex) { _wobbling--; Log.Error(ex, "Pet bat"); }
+                }));
+            });
+        }
+
         /// <summary>A pet smacked a window: it slides over a few pixels (eased over a few frames).</summary>
         void NudgeWindow(string key, int dx, int dy)
         {
+            if (key != null && key.StartsWith("e:")) { Wobble(key, dx); return; }
             var h = KeyHandle(key);
             if (h == IntPtr.Zero || !Win32.IsWindow(h) || Win32.IsZoomed(h) || Win32.IsIconic(h) || WindowUtil.IsOwn(h)) return;
             Win32.GetWindowRect(h, out var start);

@@ -39,6 +39,7 @@ namespace MonitorDeck.UI
         Act _after;                     // what to do on arriving (a walk to a window side)
         string _sideKey; bool _sideLeft; // the window it's climbing or swatting
         bool _swatted;
+        string _dropThrough;            // hopping down into an app: the edge it jumped from doesn't catch it
         double _grabDx, _grabDy;
         readonly List<(double T, double X, double Y)> _drag = new List<(double, double, double)>();
         readonly Random _r;
@@ -46,7 +47,12 @@ namespace MonitorDeck.UI
         public List<WeatherSim.Surface> Surfaces = new List<WeatherSim.Surface>();
         public List<(string Key, RECT R, bool CanNudge)> Windows = new List<(string, RECT, bool)>();
         public List<RECT> Screens = new List<RECT>();
-        /// <summary>Asked to push a window by (dx, dy) pixels.</summary>
+        /// <summary>
+        /// Small things inside app windows it can bat at: words, buttons, pictures ("e:" keys). Their tops are also among
+        /// the <see cref="Surfaces"/> when they're wide enough to walk on (type 4: inside an app).
+        /// </summary>
+        public List<(string Key, RECT R)> Bits = new List<(string, RECT)>();
+        /// <summary>Asked to push a window by (dx, dy) pixels, or (for an "e:" key) to knock that bit of an app about.</summary>
         public Action<string, int, int> Nudge;
         /// <summary>A note of each decision (for the off-screen test).</summary>
         public Action<string> Note;
@@ -221,7 +227,24 @@ namespace MonitorDeck.UI
         WeatherSim.Surface Seg() => Key == null ? null : Surfaces.FirstOrDefault(s => s.Key == Key && X >= s.X0 - 4 && X <= s.X1 + 4);
 
         /// <summary>The window the cat is on or climbing ("w:" + handle), or null when it's on a taskbar, the ground, in the air or held.</summary>
-        public string ZKey => State == Act.Climb ? _sideKey : OnSomething && Key != null && Key.StartsWith("w:") ? Key : null;
+        public string ZKey => State == Act.Climb ? _sideKey : OnSomething && Key != null && (Key.StartsWith("w:") || Key.StartsWith("e:")) ? WindowOf(Key) : null;
+
+        /// <summary>The window ("w:" + handle) a surface belongs to: itself for a window top, its app window for something inside one.</summary>
+        public static string WindowOf(string key)
+        {
+            if (key == null || !key.StartsWith("e:")) return key;
+            int end = key.IndexOf(':', 2);
+            return end > 2 ? "w:" + key.Substring(2, end - 2) : null;
+        }
+
+        /// <summary>A window or a bit of an app it's walking up to (to climb or swat).</summary>
+        (string Key, RECT R, bool CanNudge) Target(string key)
+        {
+            var w = Windows.FirstOrDefault(v => v.Key == key);
+            if (w.Key != null) return w;
+            var b = Bits.FirstOrDefault(v => v.Key == key);
+            return b.Key != null ? (b.Key, b.R, true) : default;
+        }
 
         void StandOn(WeatherSim.Surface s, double x)
         {
@@ -230,6 +253,7 @@ namespace MonitorDeck.UI
             Y = s.Y;
             _dx = X - s.Anchor;
             Vx = Vy = 0;
+            _dropThrough = null;
         }
 
         // ---------------- the mouse ----------------
@@ -438,7 +462,7 @@ namespace MonitorDeck.UI
             if (Vy > 0)
                 foreach (var s in Surfaces.OrderBy(s => s.Y))
                 {
-                    if (X < s.X0 || X > s.X1 || oy >= s.Y || Y < s.Y) continue; // must come down onto it from above (not start on it)
+                    if (X < s.X0 || X > s.X1 || oy >= s.Y || Y < s.Y || s.Key == _dropThrough) continue; // must come down onto it from above (not start on it)
                     StandOn(s, X);
                     Note?.Invoke("landed on " + s.Key);
                     if (_pounce && Hold != null) { _pounce = false; Go(Act.Kick, Rnd(1.3, 2.0)); }
@@ -460,8 +484,8 @@ namespace MonitorDeck.UI
             var next = _after;
             _after = Act.Walk;
             if (next == Act.Jump) { Launch(_jumpX, _jumpY); return; }
-            var w = Windows.FirstOrDefault(v => v.Key == _sideKey);
-            if (next == Act.Climb && w.Key != null) { Face = _sideLeft ? 1 : -1; X = _sideLeft ? w.R.Left - 2 : w.R.Right + 2; Y = Math.Min(Y, w.R.Bottom - 2) - Spec.Reach * Scale; Key = null; Go(Act.Climb); return; } // reaches its front paws up the side (its back paws stay down)
+            var w = Target(_sideKey);
+            if (next == Act.Climb && w.Key != null && !w.Key.StartsWith("e:")) { Face = _sideLeft ? 1 : -1; X = _sideLeft ? w.R.Left - 2 : w.R.Right + 2; Y = Math.Min(Y, w.R.Bottom - 2) - Spec.Reach * Scale; Key = null; Go(Act.Climb); return; } // reaches its front paws up the side (its back paws stay down)
             if (next == Act.Swat && w.Key != null) { Face = _sideLeft ? 1 : -1; _swatted = false; Go(Act.Swat, 1.0); return; }
             Decide();
         }
@@ -522,7 +546,11 @@ namespace MonitorDeck.UI
                         _after = Act.Jump;
                         Go(Act.Walk);
                     }
-                    else Launch(x, s.Y);
+                    else
+                    {
+                        if (s.Type == 4 && s.Y > Y && WindowOf(s.Key) == WindowOf(Key)) _dropThrough = Key;
+                        Launch(x, s.Y);
+                    }
                 }));
             // Climbing up the side of a window that's too tall to jump onto.
             var climbs = !Spec.Climbs ? new List<((string Key, RECT R, bool CanNudge) W, bool Left)>() : Sides(seg, w => w.R.Top < Y - 150 * Scale && w.R.Bottom >= Y - 30 * Scale && w.R.Top > Y - 1400);
@@ -534,6 +562,10 @@ namespace MonitorDeck.UI
                 var swats = Sides(seg, w => w.CanNudge && w.R.Top < Y - 22 * Scale && w.R.Bottom > Y - 20 * Scale);
                 if (swats.Count > 0)
                     options.Add((7 * lively, () => WalkToSide(swats[_r.Next(swats.Count)], Act.Swat)));
+                // Batting at a word, button or picture in an app, right at paw height beside it.
+                var bats = BitSides(seg);
+                if (bats.Count > 0)
+                    options.Add((12 * lively, () => WalkToSide(bats[_r.Next(bats.Count)], Act.Swat)));
             }
             double total = options.Sum(o => o.W), pick = _r.NextDouble() * total;
             foreach (var o in options) { if (pick < o.W) { o.Do(); return; } pick -= o.W; }
@@ -552,7 +584,10 @@ namespace MonitorDeck.UI
                 double dy = s.Y - Y;
                 if (dy < -Spec.JumpUp * Scale || dy > 900 || Math.Abs(dy) < 12) continue;
                 double x = Math.Clamp(X, s.X0 + Half, s.X1 - Half);
-                if (dy > 0)
+                // Down into the app it's on (from its top, or from one message to the one below): hop straight down.
+                bool inside = s.Type == 4 && WindowOf(s.Key) is string host && host == WindowOf(from.Key);
+                if (inside && dy > 0 && Math.Abs(x - X) < Half) x = Math.Clamp(X + Rnd(-1, 1) * 90 * Scale, s.X0 + Half, s.X1 - Half);
+                else if (dy > 0)
                 {
                     // Going down: aim past the edge of what it's standing on, or it'd just land back on it.
                     double left = from.X0 - Half * 1.3, right = from.X1 + Half * 1.3;
@@ -587,13 +622,27 @@ namespace MonitorDeck.UI
             return list;
         }
 
+        /// <summary>Bits of apps it could walk up beside and bat: at paw height (just above what it stands on), within this edge.</summary>
+        List<((string Key, RECT R, bool CanNudge) W, bool Left)> BitSides(WeatherSim.Surface seg)
+        {
+            var list = new List<((string, RECT, bool), bool)>();
+            foreach (var b in Bits)
+            {
+                if (b.R.Bottom < Y - 34 * Scale || b.R.Top > Y - 8 * Scale || b.R.Bottom > Y + 4) continue;
+                double lx = b.R.Left - Half * 0.8, rx = b.R.Right + Half * 0.8;
+                if (lx >= seg.X0 + Half * 0.5 && lx <= seg.X1 - Half * 0.3) list.Add(((b.Key, b.R, true), true));
+                if (rx <= seg.X1 - Half * 0.5 && rx >= seg.X0 + Half * 0.3) list.Add(((b.Key, b.R, true), false));
+            }
+            return list;
+        }
+
         void WalkToSide(((string Key, RECT R, bool CanNudge) W, bool Left) side, Act then)
         {
             _sideKey = side.W.Key;
             _sideLeft = side.Left;
             _targetX = side.Left ? side.W.R.Left - Half * 0.8 : side.W.R.Right + Half * 0.8;
             _after = then;
-            Note?.Invoke((then == Act.Climb ? "going to climb " : "going to swat ") + side.W.Key);
+            Note?.Invoke((then == Act.Climb ? "going to climb " : side.W.Key.StartsWith("e:") ? "going to bat at " : "going to swat ") + side.W.Key);
             Go(Act.Walk);
         }
 

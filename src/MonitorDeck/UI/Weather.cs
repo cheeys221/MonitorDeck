@@ -209,6 +209,28 @@ namespace MonitorDeck.UI
             return fg != IntPtr.Zero && WindowUtil.IsAppWindow(fg) ? WindowUtil.GetFrame(fg) : default;
         }
 
+        /// <summary>Adds the parts of the top edge of <paramref name="r"/> that the rectangles in front don't cover.</summary>
+        public static void AddExposedEdge(List<WeatherSim.Surface> list, string key, RECT r, byte type, IEnumerable<RECT> above)
+        {
+            var pieces = new List<(double A, double B)> { (r.Left, r.Right) };
+            double y = r.Top - 1;
+            foreach (var o in above)
+            {
+                if (!(o.Top <= y && o.Bottom > y)) continue;
+                var next = new List<(double, double)>();
+                foreach (var (a, b) in pieces)
+                {
+                    if (o.Right <= a || o.Left >= b) { next.Add((a, b)); continue; }
+                    if (o.Left > a) next.Add((a, o.Left));
+                    if (o.Right < b) next.Add((o.Right, b));
+                }
+                pieces = next;
+                if (pieces.Count == 0) return;
+            }
+            foreach (var (a, b) in pieces)
+                if (b - a >= 6) list.Add(new WeatherSim.Surface { Key = key, Anchor = r.Left, Width = r.Width, X0 = a, X1 = b, Y = r.Top, Type = type });
+        }
+
         /// <summary>
         /// The exposed top edges of everything: windows (not counting the parts covered by windows in front or
         /// windows pushed against the top of the screen, like maximized ones), taskbars, icons and screen bottoms.
@@ -216,26 +238,7 @@ namespace MonitorDeck.UI
         public static List<WeatherSim.Surface> BuildSurfaces(List<(string Key, RECT R)> wins, List<(string Key, RECT R)> bars, List<RECT> icons, List<(RECT Bounds, RECT Work)> screens)
         {
             var list = new List<WeatherSim.Surface>();
-            void AddEdge(string key, RECT r, byte type, IEnumerable<RECT> above)
-            {
-                var pieces = new List<(double A, double B)> { (r.Left, r.Right) };
-                double y = r.Top - 1;
-                foreach (var o in above)
-                {
-                    if (!(o.Top <= y && o.Bottom > y)) continue;
-                    var next = new List<(double, double)>();
-                    foreach (var (a, b) in pieces)
-                    {
-                        if (o.Right <= a || o.Left >= b) { next.Add((a, b)); continue; }
-                        if (o.Left > a) next.Add((a, o.Left));
-                        if (o.Right < b) next.Add((o.Right, b));
-                    }
-                    pieces = next;
-                    if (pieces.Count == 0) return;
-                }
-                foreach (var (a, b) in pieces)
-                    if (b - a >= 6) list.Add(new WeatherSim.Surface { Key = key, Anchor = r.Left, Width = r.Width, X0 = a, X1 = b, Y = r.Top, Type = type });
-            }
+            void AddEdge(string key, RECT r, byte type, IEnumerable<RECT> above) => AddExposedEdge(list, key, r, type, above);
             var barRects = bars.Select(b => b.R).ToList();
             foreach (var b in bars) AddEdge(b.Key, b.R, 1, Enumerable.Empty<RECT>());
             for (int k = 0; k < wins.Count; k++)

@@ -153,7 +153,7 @@ namespace MonitorDeck.Core
 
         string _id = Guid.NewGuid().ToString("N"), _name = "Shadow", _species = "Cat", _skin = "Black", _voice = "Cat";
         string _fur = "#808080", _belly = "#E0E0E0", _pattern = "#404040", _pattern2 = "#202020", _marking = "Belly", _eyes = "#C4E23C", _picture = "";
-        bool _show = true, _swat = true, _hunt = true;
+        bool _show = true, _swat = true, _hunt = true, _explore = true;
         int _size = 100, _activity = 50;
 
         public string Id { get => _id; set => Set(ref _id, value); }
@@ -167,6 +167,8 @@ namespace MonitorDeck.Core
         public int Activity { get => _activity; set => Set(ref _activity, value); }
         public bool SwatWindows { get => _swat; set => Set(ref _swat, value); }
         public bool PlayWithPointer { get => _hunt; set => Set(ref _hunt, value); }
+        /// <summary>Climbs into app windows: walks along messages and bats at words, buttons and pictures (just for show; it never clicks).</summary>
+        public bool ExploreApps { get => _explore; set => Set(ref _explore, value); }
         // Custom skin colors (#RRGGBB) and marking style.
         public string Fur { get => _fur; set => Set(ref _fur, value); }
         public string Belly { get => _belly; set => Set(ref _belly, value); }
