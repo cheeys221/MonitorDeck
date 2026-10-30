@@ -201,7 +201,7 @@ namespace MonitorDeck.Core
             ("power", Settings.Pro.Power, () => PowerAuto.Configure(Settings.Pro.Power)),
             ("themeSchedule", Settings.Pro.ThemeSchedule, () => ThemeSchedule.Configure(Settings.Pro.ThemeSchedule)),
             ("windowLook", Settings.Pro.Windows, () => { Rules.Configure(Settings.Pro.Windows); Border.Configure(Settings.Pro.Windows); MinimizeFx.Configure(Settings.Pro.Windows); UpdateLocationTracking(); }),
-            ("keyboard", new { Settings.Pro.Expander, Settings.Pro.Remap }, () => Keyboard.Configure(Settings.Pro.Expander, Settings.Pro.Remap)),
+            ("keyboard", new { Settings.Pro.Expander, Settings.Pro.Remap, Settings.StartMenu.Enabled, Settings.StartMenu.WinKey }, () => Keyboard.Configure(Settings.Pro.Expander, Settings.Pro.Remap, Settings.StartMenu)),
             ("clipboard", new { Settings.Pro.Clipboard.Enabled, Settings.Pro.Clipboard.Remember, Settings.Pro.Clipboard.MaxItems }, () => Clipboard.Configure(Settings.Pro.Clipboard)),
             ("nightLight", Settings.Pro.NightLight, () => NightLight.Configure(Settings.Pro.NightLight)),
             ("cursor", Settings.Pro.Cursor, () => Cursor.Configure(Settings.Pro.Cursor)),
@@ -319,7 +319,7 @@ namespace MonitorDeck.Core
             Safe(() => Rules.Configure(p.Windows));
             Safe(() => Border.Configure(p.Windows));
             Safe(() => MinimizeFx?.Configure(p.Windows));
-            Safe(() => Keyboard.Configure(p.Expander, p.Remap));
+            Safe(() => Keyboard.Configure(p.Expander, p.Remap, Settings.StartMenu));
             Safe(() => Clipboard.Configure(p.Clipboard));
             Safe(() => NightLight.Configure(p.NightLight));
             Safe(() => Cursor.Configure(p.Cursor));

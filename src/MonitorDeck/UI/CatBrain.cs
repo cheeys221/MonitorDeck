@@ -72,6 +72,72 @@ namespace MonitorDeck.UI
 
         double Rnd(double a, double b) => a + _r.NextDouble() * (b - a);
         double Half => Spec.Half * Scale;
+
+        // ---------------- other pets ----------------
+
+        /// <summary>The other pets (kept up to date by DesktopPet), so it doesn't walk through them.</summary>
+        public List<CatBrain> Others = new List<CatBrain>();
+
+        /// <summary>How close two pets on the same edge may stand (nose to tail, with a little gap).</summary>
+        double RoomWith(CatBrain o) => (Half + o.Half) * 0.8;
+
+        /// <summary>Another pet standing on the same edge, overlapping this one or about to (ahead, in direction <paramref name="dir"/>; 0 = either way).</summary>
+        CatBrain Crowding(int dir, double margin)
+        {
+            if (Key == null) return null;
+            foreach (var o in Others)
+            {
+                if (o == this || o.Key != Key || !o.OnSomething || Math.Abs(o.Y - Y) > 6) continue;
+                double dx = o.X - X, room = RoomWith(o) + margin;
+                if (dir == 0 ? Math.Abs(dx) < room : dx * dir > 2 && dx * dir < room) return o;
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// Walking into another pet: it stops to look at it for a moment, or turns round and goes the other way.
+        /// Returns true if it changed what it's doing.
+        /// </summary>
+        bool MeetAhead(int dir, double step, WeatherSim.Surface seg)
+        {
+            var o = Crowding(dir, step + 2);
+            if (o == null) return false;
+            _after = Act.Walk; // whatever it was walking off to do, it's off
+            if (_r.NextDouble() < 0.45)
+            {
+                Face = o.X >= X ? 1 : -1;
+                Note?.Invoke("stopped for another pet");
+                Go(Act.Sit, Rnd(1.2, 2.6));
+            }
+            else
+            {
+                double lo = seg.X0 + Half, hi = seg.X1 - Half;
+                double to = Math.Clamp(X - dir * Rnd(90, 220) * Scale, Math.Min(lo, hi), Math.Max(lo, hi));
+                if (Math.Abs(to - X) < 12) { Go(Act.Sit, Rnd(1.2, 2.6)); return true; } // nowhere to go: wait
+                _targetX = to;
+                Face = -dir;
+                Go(Act.Walk);
+            }
+            return true;
+        }
+
+        /// <summary>Sitting on top of another pet (it landed there, or the other walked up): shuffles along to give it room.</summary>
+        bool MakeRoom()
+        {
+            var o = Crowding(0, -RoomWith(this) * 0.25);
+            var seg = Seg();
+            if (o == null || seg == null) return false;
+            double lo = seg.X0 + Half, hi = seg.X1 - Half;
+            int dir = X < o.X || (X == o.X && GetHashCode() < o.GetHashCode()) ? -1 : 1;
+            double need = RoomWith(o) * 1.15;
+            double to = Math.Clamp(o.X + dir * need, Math.Min(lo, hi), Math.Max(lo, hi));
+            if (Math.Abs(to - X) < 10) to = Math.Clamp(o.X - dir * need, Math.Min(lo, hi), Math.Max(lo, hi)); // no room that side
+            if (Math.Abs(to - X) < 10) return false;
+            _targetX = to;
+            _after = Act.Walk;
+            Go(Act.Walk);
+            return true;
+        }
         bool OnSomething => State is Act.Sit or Act.Walk or Act.Groom or Act.Stretch or Act.Sleep or Act.Crouch or Act.Land or Act.Swat or Act.Purr or Act.Kick or Act.Carry;
 
         void Go(Act a, double len = 0)
@@ -225,6 +291,9 @@ namespace MonitorDeck.UI
             dt = Math.Min(dt, 0.05);
             Clock += dt; T += dt;
             if (State != Act.Sleep) Awake += dt;
+            // Sitting about on top of another pet: shuffle along to give it room (a sleeping pet is left in peace).
+            // (One that's only just lain down shuffles over too, so two never doze off on top of each other.)
+            if (Others.Count > 0 && ((State is Act.Sit or Act.Groom or Act.Stretch && T > 0.6) || (State == Act.Sleep && T > 0.3 && T < 1.0)) && MakeRoom()) return;
             switch (State)
             {
                 case Act.Held:
@@ -256,6 +325,8 @@ namespace MonitorDeck.UI
                     double target = Math.Clamp(_targetX, Math.Min(lo, hi), Math.Max(lo, hi));
                     if (_after != Act.Walk) target = _targetX; // walking right up to a window's side
                     double step = Spec.Walk * Scale * dt;
+                    // Another pet in the way (unless it's walking off to give room, which means it's leaving).
+                    if (Math.Abs(target - X) > step && MeetAhead(target > X ? 1 : -1, step, seg)) break;
                     if (Math.Abs(target - X) <= step)
                     {
                         X = target;
@@ -304,6 +375,8 @@ namespace MonitorDeck.UI
                     var seg = Seg();
                     if (seg == null) { Fall(); break; }
                     double step = Spec.Carry * Scale * dt;
+                    // Carrying the pointer into another pet: it drops it there.
+                    if (Math.Abs(_targetX - X) > step && Crowding(_targetX > X ? 1 : -1, step + 2) != null) _targetX = X;
                     if (Math.Abs(_targetX - X) > step) { Face = _targetX > X ? 1 : -1; X += Face * step; _dx = X - seg.Anchor; }
                     Hold = new System.Windows.Point(X + Spec.Mouth.X * Scale * Face, Y + Spec.Mouth.Y * Scale);
                     if (Math.Abs(_targetX - X) <= step || T >= _len)

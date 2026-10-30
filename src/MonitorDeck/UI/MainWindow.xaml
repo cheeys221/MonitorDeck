@@ -818,6 +818,8 @@
                         <Border Style="{StaticResource Card}">
                             <StackPanel>
                                 <CheckBox Content="Use MonitorDeck's Start menu (instead of Windows' Start)" IsChecked="{Binding StartMenu.Enabled}"/>
+                                <CheckBox Content="The Windows key opens it too (Win + other keys still work as usual)" IsChecked="{Binding StartMenu.WinKey}" Margin="24,2,0,4"
+                                          IsEnabled="{Binding StartMenu.Enabled}"/>
                                 <CheckBox Content="Show recent files" IsChecked="{Binding StartMenu.ShowRecent}"/>
                                 <CheckBox Content="Show power buttons (lock, sleep, sign out, restart, shut down)" IsChecked="{Binding StartMenu.ShowPowerButtons}"/>
                                 <CheckBox Content="Show places (your folders, This PC, Control Panel, Settings, Run…) with folders opening as cascading menus" IsChecked="{Binding StartMenu.ShowPlaces}"/>

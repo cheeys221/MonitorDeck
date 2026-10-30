@@ -51,16 +51,17 @@ namespace MonitorDeck.Core
 
         public KeyboardHub(Engine e) { _e = e; _proc = Hook; }
 
-        public void Configure(ExpanderSettings expander, RemapSettings remap)
+        public void Configure(ExpanderSettings expander, RemapSettings remap, StartMenuSettings start)
         {
             _expander = expander;
             _remap = remap;
+            _winStart = start?.Enabled == true && start.WinKey;
             _map.Clear();
             if (remap.Enabled)
                 foreach (var k in remap.Keys)
                     if (KeyCodes.TryGetValue(k.From ?? "", out var from) && KeyCodes.TryGetValue(k.To ?? "", out var to) && from != 0)
                         _map[from] = to;
-            bool wanted = (expander.Enabled && expander.Snippets.Count > 0) || (remap.Enabled && (_map.Count > 0 || remap.CapsLayer));
+            bool wanted = (expander.Enabled && expander.Snippets.Count > 0) || (remap.Enabled && (_map.Count > 0 || remap.CapsLayer)) || _winStart;
             if (wanted && _hook == IntPtr.Zero) _hook = Win32.SetWindowsHookEx(WH_KEYBOARD_LL, _proc, Win32.GetModuleHandle(null), 0);
             else if (!wanted) Dispose();
         }
@@ -98,10 +99,43 @@ namespace MonitorDeck.Core
                 return new IntPtr(1);
             }
 
+            // The Windows key on its own opens MonitorDeck's Start menu. Combinations (Win+E, Win+L…) work as always.
+            if (_winStart && WinKeyHook(k.vkCode, down, up)) return new IntPtr(1);
+
             // Text expander: remember the last few typed characters and look for a shortcut at the end.
             if (_expander?.Enabled == true && down) Track(k);
 
             return Win32.CallNextHookEx(_hook, code, wParam, lParam);
+        }
+
+        bool _winStart, _winHeld, _winUsed;
+
+        /// <summary>
+        /// Watches the Windows keys. A tap on its own (no other key while it was down) opens MonitorDeck's Start
+        /// menu: its release is held back, and an unassigned key (0xE8) is slipped in before letting it go, so
+        /// Windows sees a key combination and doesn't open its own Start. Returns true if the key was swallowed.
+        /// </summary>
+        bool WinKeyHook(uint vk, bool down, bool up)
+        {
+            bool win = vk is 0x5B or 0x5C;
+            if (!win)
+            {
+                if (down && _winHeld) _winUsed = true; // a combination like Win+E
+                return false;
+            }
+            if (down)
+            {
+                if (!_winHeld) _winUsed = false;
+                _winHeld = true;
+                return false;
+            }
+            if (!up) return false;
+            _winHeld = false;
+            if (_winUsed) return false;
+            // Mask key down and up, then the Windows key's own release (all sent by us, so this hook lets them by).
+            Send(new[] { Key(0xE8, false), Key(0xE8, true), Key((ushort)vk, true) });
+            UI(() => _e.Taskbars.OpenStartMenuFromCursor());
+            return true;
         }
 
         static bool IsCapsKey(uint vk) => vk is 0x25 or 0x26 or 0x27 or 0x28 or 0x20 or 0x43 or 0x4D || (vk >= 0x31 && vk <= 0x39);

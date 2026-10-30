@@ -231,9 +231,11 @@ namespace MonitorDeck.UI
                 _still = moved || button ? 0 : _still + dt;
                 _lastCur = cur;
 
+                var brains = _pets.Select(p => p.Brain).ToList();
                 foreach (var pet in _pets)
                 {
                     var b = pet.Brain;
+                    b.Others = brains; // so it doesn't walk through the others
                     // Only one pet hunts the pointer at a time.
                     b.CursorStill = _holder == null || _holder == pet ? _still : 0;
                     if (b.PersonHere && _still > 3 && b.Hold == null)
@@ -255,17 +257,55 @@ namespace MonitorDeck.UI
                 }
                 else { _lastSet = null; _holder = null; }
 
-                foreach (var pet in _pets)
-                {
-                    // On a window (or climbing one): just above it, so windows in front of it cover the pet too.
-                    // On a taskbar, the ground, in the air, in your hand or hunting: on top of everything.
-                    var zKey = pet.Win.Dragging || pet.Brain.Hold != null ? null : pet.Brain.ZKey;
-                    var under = KeyHandle(zKey);
-                    pet.Win.StackAbove(under != IntPtr.Zero && !WindowUtil.IsOwn(under) ? under : IntPtr.Zero);
-                    pet.Win.Follow();
-                }
+                Stack();
+                foreach (var pet in _pets) pet.Win.Follow();
             }
             catch (Exception ex) { Log.Error(ex, "Pet frame"); }
+        }
+
+        string _lastStack = "";
+        int _stackTick;
+
+        /// <summary>
+        /// Puts the pets in their places among the windows, all together so they never trade places:
+        ///  - on a window (or climbing one): just above that window, so windows in front of it cover the pet too;
+        ///  - on a taskbar, the ground, in the air, in your hand or hunting: on top of everything.
+        /// Pets sharing a place keep a fixed order (the one held in front, then the one lower on screen, then the
+        /// one added last), so where they overlap one is simply in front of the other instead of flickering.
+        /// Re-applied when anything changes, and about every 3/4 second anyway (clicking around reorders windows).
+        /// </summary>
+        void Stack()
+        {
+            var petWindows = new HashSet<IntPtr>(_pets.Select(p => p.Win.Handle));
+            var plan = new List<(PetWindow Win, IntPtr After, bool Top)>();
+            foreach (var g in _pets.GroupBy(p =>
+            {
+                var zKey = p.Win.Dragging || p.Brain.Hold != null ? null : p.Brain.ZKey;
+                var under = KeyHandle(zKey);
+                return under != IntPtr.Zero && !WindowUtil.IsOwn(under) && Win32.IsWindow(under) ? under : IntPtr.Zero;
+            }))
+            {
+                var frontFirst = g.OrderByDescending(p => p.Win.Dragging)
+                                  .ThenByDescending(p => Math.Round(p.Brain.Y / 8))
+                                  .ThenByDescending(p => _pets.IndexOf(p)).ToList();
+                if (g.Key == IntPtr.Zero)
+                {
+                    // Each one put on top in turn, back to front, so the front one ends up on top.
+                    for (int i = frontFirst.Count - 1; i >= 0; i--) plan.Add((frontFirst[i].Win, Win32.HWND_TOPMOST, true));
+                }
+                else
+                {
+                    // The window right above theirs (not counting pets): the front pet goes just under it, the next just under that pet…
+                    var above = Win32.GetWindow(g.Key, 3 /* GW_HWNDPREV */);
+                    while (above != IntPtr.Zero && petWindows.Contains(above)) above = Win32.GetWindow(above, 3);
+                    var after = above; // zero: the window is the top one, so HWND_TOP
+                    foreach (var p in frontFirst) { plan.Add((p.Win, after, false)); after = p.Win.Handle; }
+                }
+            }
+            var sig = string.Join(";", plan.Select(x => $"{x.Win.Handle}>{x.After}"));
+            if (sig == _lastStack && _stackTick++ % 45 != 0) return;
+            _lastStack = sig;
+            foreach (var (win, after, top) in plan) win.PlaceAfter(after, top);
         }
 
         /// <summary>Where the pets can walk: the window tops, taskbars and screen bottoms the weather uses, refreshed 20 times a second.</summary>
@@ -376,32 +416,21 @@ namespace MonitorDeck.UI
 
             // ---------------- where it sits among the windows ----------------
 
-            IntPtr _zAfter = new IntPtr(-99);
-            int _zTick;
+            public IntPtr Handle => _hwnd;
 
             /// <summary>
-            /// Puts the cat just above window <paramref name="under"/> in the stack of windows, so windows in front of that
-            /// one cover the cat too (climbing up a window that's behind another, it goes behind the other one).
-            /// Zero puts it back on top of everything.
+            /// Puts the pet's window just under window <paramref name="after"/> (zero: at the top of the normal windows),
+            /// or on top of everything.
             /// </summary>
-            public void StackAbove(IntPtr under)
+            public void PlaceAfter(IntPtr after, bool topmost)
             {
                 if (_hwnd == IntPtr.Zero) return;
-                IntPtr after;
-                if (under == IntPtr.Zero || !Win32.IsWindow(under)) after = Win32.HWND_TOPMOST;
-                else
-                {
-                    // The window directly above it (skipping the cat itself): the cat goes right under that one.
-                    after = Win32.GetWindow(under, 3 /* GW_HWNDPREV */);
-                    while (after == _hwnd) after = Win32.GetWindow(after, 3);
-                    if (after == IntPtr.Zero) after = IntPtr.Zero; // it's the top window: HWND_TOP
-                }
-                // Re-applied now and then too (about every 3/4 second), since clicking around reorders windows.
-                if (after == _zAfter && _zTick++ % 15 != 0) return;
-                _zAfter = after;
-                if (after != Win32.HWND_TOPMOST)
-                    Win32.SetWindowPos(_hwnd, new IntPtr(-2) /* HWND_NOTOPMOST */, 0, 0, 0, 0, Win32.SWP_NOMOVE | Win32.SWP_NOSIZE | Win32.SWP_NOACTIVATE);
-                Win32.SetWindowPos(_hwnd, after, 0, 0, 0, 0, Win32.SWP_NOMOVE | Win32.SWP_NOSIZE | Win32.SWP_NOACTIVATE);
+                const uint flags = Win32.SWP_NOMOVE | Win32.SWP_NOSIZE | Win32.SWP_NOACTIVATE;
+                if (topmost) { Win32.SetWindowPos(_hwnd, Win32.HWND_TOPMOST, 0, 0, 0, 0, flags); return; }
+                // Leave the always-on-top layer first (only if it's in it), then slot in.
+                if ((Win32.GetExStyle(_hwnd) & Win32.WS_EX_TOPMOST) != 0)
+                    Win32.SetWindowPos(_hwnd, new IntPtr(-2) /* HWND_NOTOPMOST */, 0, 0, 0, 0, flags);
+                Win32.SetWindowPos(_hwnd, after, 0, 0, 0, 0, flags);
             }
 
             public void Open()
@@ -411,7 +440,7 @@ namespace MonitorDeck.UI
                 Win32.SetExStyle(_hwnd, Win32.GetExStyle(_hwnd) | Win32.WS_EX_TOOLWINDOW | Win32.WS_EX_NOACTIVATE);
                 Show();
                 Follow();
-                StackAbove(IntPtr.Zero);
+                PlaceAfter(IntPtr.Zero, topmost: true);
             }
 
             /// <summary>Is a screen point on the cat's body (a generous oval, so a walking cat is easy to catch)?</summary>

@@ -24,6 +24,7 @@ namespace MonitorDeck.UI
             Skins(Path.Combine(dir, "skins.png"));
             PicturePet(dir);
             Life(dir);
+            File.WriteAllLines(Path.Combine(dir, "crowd.txt"), new[] { Crowd(false), Crowd(true) });
             foreach (var k in new[] { PetKind.Dog, PetKind.Fox, PetKind.Bunny, PetKind.Chinchilla, PetKind.Hamster, PetKind.GuineaPig, PetKind.Hedgehog }) Counts(dir, k);
         }
 
@@ -226,6 +227,54 @@ namespace MonitorDeck.UI
                 .Select(g => $"{g.Key}: {g.Count()}");
             File.WriteAllLines(Path.Combine(dir, "cat-life.txt"), new[] { "counts:" }.Concat(counts).Concat(new[] { "", "log:" }).Concat(notes.Take(400)));
             Sheet(frames, Path.Combine(dir, "cat-life.png"));
+        }
+
+        /// <summary>
+        /// Five pets living together for ten minutes on the made-up desktop: how long two of them stand overlapping on
+        /// the same edge, and how often one walks right through another (with and without their personal space).
+        /// </summary>
+        public static string Crowd(bool avoid)
+        {
+            var screen = new RECT(0, 0, 1920, 1080);
+            var bar = new RECT(0, 1032, 1920, 1080);
+            var rects = new Dictionary<string, RECT> { ["w:small"] = new RECT(1500, 640, 1850, 800), ["w:short"] = new RECT(180, 700, 760, 1000), ["w:tall"] = new RECT(880, 260, 1380, 1020) };
+            var kinds = new[] { PetKind.Cat, PetKind.Dog, PetKind.Hamster, PetKind.Bunny, PetKind.Fox };
+            var pets = kinds.Select((k, i) => new CatBrain(31 + i) { Kind = k, Scale = 1.5, Activity = 0.9, X = 300 + i * 260, Y = 100, MayPlay = false }).ToList();
+            int met = 0;
+            foreach (var p in pets) p.Note = n => { if (n == "stopped for another pet") met++; };
+            bool Grounded(CatBrain p) => p.State is not (CatBrain.Act.Jump or CatBrain.Act.Fall or CatBrain.Act.Held or CatBrain.Act.Climb);
+            var lastSide = new Dictionary<(int, int), int>();
+            var causes = new Dictionary<string, int>();
+            int overlapFrames = 0, throughs = 0, frames = 600 * 60;
+            for (int f = 0; f < frames; f++)
+            {
+                if (f % 3 == 0)
+                {
+                    var wins = rects.Select(kv => (kv.Key, kv.Value)).ToList();
+                    var surfaces = Weather.BuildSurfaces(wins, new List<(string, RECT)> { ("bar", bar) }, new List<RECT>(), new List<(RECT, RECT)> { (screen, new RECT(0, 0, 1920, 1032)) });
+                    foreach (var p in pets) { p.Screens = new List<RECT> { screen }; p.Surfaces = surfaces; p.Windows = wins.Select(w => (w.Key, w.Value, true)).ToList(); p.Resync(); }
+                }
+                foreach (var p in pets) { p.Others = avoid ? pets : new List<CatBrain>(); p.Step(1 / 60.0); }
+                for (int a = 0; a < pets.Count; a++)
+                    for (int b = a + 1; b < pets.Count; b++)
+                    {
+                        var A = pets[a]; var B = pets[b];
+                        bool together = Grounded(A) && Grounded(B) && A.Key != null && A.Key == B.Key && Math.Abs(A.Y - B.Y) < 6;
+                        if (!together) { lastSide.Remove((a, b)); continue; }
+                        double dx = B.X - A.X, room = (A.Spec.Half * A.Scale + B.Spec.Half * B.Scale) * 0.6;
+                        if (Math.Abs(dx) < room)
+                        {
+                            overlapFrames++;
+                            var why = string.Join("+", new[] { A.State.ToString(), B.State.ToString() }.OrderBy(s => s)) + " on " + A.Key;
+                            causes[why] = causes.TryGetValue(why, out var c) ? c + 1 : 1;
+                        }
+                        int side = Math.Sign(dx);
+                        if (side != 0 && lastSide.TryGetValue((a, b), out var was) && was != side) throughs++;
+                        if (side != 0) lastSide[(a, b)] = side;
+                    }
+            }
+            return $"{(avoid ? "with" : "without")} personal space: overlapping {overlapFrames / 60.0:0} pet-pair seconds, walked through another {throughs} times, stopped for another pet {met} times"
+                + (avoid ? "\n  overlaps: " + string.Join(", ", causes.OrderByDescending(kv => kv.Value).Take(8).Select(kv => $"{kv.Key} {kv.Value / 60.0:0.0}s")) : "");
         }
 
         static void Sheet(List<(double T, BitmapSource B)> frames, string file)

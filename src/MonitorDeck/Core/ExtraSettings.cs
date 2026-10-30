@@ -11,6 +11,8 @@ namespace MonitorDeck.Core
         public bool Enabled { get; set; }
         public bool ShowRecent { get; set; } = true;
         public bool ShowPowerButtons { get; set; } = true;
+        /// <summary>Pressing the Windows key on its own opens this Start menu instead of Windows' Start (key combinations like Win+E still work).</summary>
+        public bool WinKey { get; set; } = true;
         /// <summary>A column of system places (your folders, This PC, Control Panel…) that open in one click, with folders opening as cascading menus.</summary>
         public bool ShowPlaces { get; set; } = true;
         /// <summary>Search also finds files and folders in your user folders.</summary>
