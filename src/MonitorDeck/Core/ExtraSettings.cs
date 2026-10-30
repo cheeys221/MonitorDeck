@@ -11,6 +11,12 @@ namespace MonitorDeck.Core
         public bool Enabled { get; set; }
         public bool ShowRecent { get; set; } = true;
         public bool ShowPowerButtons { get; set; } = true;
+        /// <summary>A column of system places (your folders, This PC, Control Panel…) that open in one click, with folders opening as cascading menus.</summary>
+        public bool ShowPlaces { get; set; } = true;
+        /// <summary>Search also finds files and folders in your user folders.</summary>
+        public bool SearchFiles { get; set; } = true;
+        /// <summary>Search also finds Windows settings and Control Panel tools.</summary>
+        public bool SearchSettings { get; set; } = true;
         public ObservableCollection<string> Pinned { get; set; } = new ObservableCollection<string>();
     }
 

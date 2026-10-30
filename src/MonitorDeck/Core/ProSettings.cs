@@ -84,6 +84,12 @@ namespace MonitorDeck.Core
         /// <summary>Moves the pickaxe in the hand, in the miner's own pixels (positive = forward / down).</summary>
         public int PickaxeX { get; set; }
         public int PickaxeY { get; set; }
+        /// <summary>The accent color to give Windows (#RRGGBB), applied with the Apply button.</summary>
+        public string WindowsAccent { get; set; } = "#3FA37C";
+        /// <summary>Also color window title bars with the accent.</summary>
+        public bool AccentTitleBars { get; set; }
+        /// <summary>Windows' own accent settings from before MonitorDeck changed them (to put back).</summary>
+        public string AccentBackup { get; set; } = "";
         /// <summary>Windows jiggle like jelly while you drag them.</summary>
         public bool WobblyWindows { get; set; }
         /// <summary>How much they jiggle, 0 (firm) to 100 (very).</summary>

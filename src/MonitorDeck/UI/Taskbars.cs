@@ -542,9 +542,197 @@ namespace MonitorDeck.UI
             if (_s.ShowClock) _clockTimer.Start();
             _autoHideTimer.Tick += (s, e) => AutoHideTick();
 
+            // Whether a maximized window covers this bar (for dynamic translucency and maximized-only auto-hide).
+            if (_s.DynamicTranslucency || (_s.AutoHide && _s.AutoHideWhenMaximized))
+            {
+                _covered = CoveredNow();
+                _coverTimer.Tick += (s, e) =>
+                {
+                    bool now = CoveredNow();
+                    if (now == _covered) return;
+                    _covered = now;
+                    if (_s.DynamicTranslucency) ApplyLook();
+                };
+                _coverTimer.Start();
+            }
+            _root.LayoutUpdated += (s, e) => UpdateSegments();
+
+            // Drag files over the bar: hover a button to bring its window up, drop on a pinned app to open them with
+            // it, or drop programs and shortcuts on an empty part to pin them.
+            AllowDrop = true;
+            DragEnter += OnDragOverBar;
+            DragOver += OnDragOverBar;
+            DragLeave += (s, e) => { _dropHover.Stop(); _dropOver = null; };
+            Drop += OnDropOnBar;
+            _dropHover.Tick += (s, e) =>
+            {
+                _dropHover.Stop();
+                var w = WindowsOf(_dropOver);
+                if (w.Count > 0) WindowUtil.Activate(w[0]);
+            };
+
             CreateHandle(0);
             ApplyLook();
             MouseRightButtonUp += (s, e) => { if (!e.Handled) ShowBarMenu(); };
+        }
+
+        // ---------------- a maximized window over the bar ----------------
+
+        readonly DispatcherTimer _coverTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
+        bool _covered;
+
+        /// <summary>True when a maximized window is open (not minimized) on this bar's monitor.</summary>
+        bool CoveredNow()
+        {
+            bool found = false;
+            Win32.EnumWindows((h, l) =>
+            {
+                if (!Win32.IsWindowVisible(h) || Win32.IsIconic(h) || WindowUtil.IsOwn(h) || WindowUtil.IsShell(h) || WindowUtil.IsCloaked(h)) return true;
+                if (!WindowUtil.IsAppWindow(h)) return true;
+                if (Win32.MonitorFromWindow(h, Win32.MONITOR_DEFAULTTONEAREST) != _monitor.Handle) return true;
+                if (Win32.IsZoomed(h)) { found = true; return false; }
+                return true;
+            }, IntPtr.Zero);
+            return found;
+        }
+
+        // ---------------- segments ----------------
+
+        /// <summary>The floating pieces drawn behind the buttons when the bar is split into segments.</summary>
+        readonly Canvas _segmentLayer = new Canvas { IsHitTestVisible = false };
+        static readonly Brush SegmentEdge = Frozen(Color.FromArgb(0x38, 0xFF, 0xFF, 0xFF));
+        Brush _segmentFill = Brushes.Transparent;
+        List<Rect> _segRects = new List<Rect>();
+        DockPanel _dock;
+        StackPanel _centerGroup;
+
+        /// <summary>
+        /// Splits the bar into rounded pieces: buttons that sit together (Start, pinned apps and windows; the tray,
+        /// status icons and clock) share one piece, with clear space between pieces.
+        /// </summary>
+        void UpdateSegments()
+        {
+            if (!_s.Segments || _dock == null) return;
+            var rects = new List<Rect>();
+            void Add(FrameworkElement el, FrameworkElement clip = null)
+            {
+                if (el == null || el.Visibility != Visibility.Visible || el.ActualWidth < 1 || el.ActualHeight < 1) return;
+                if (el is Panel p && p.Children.Count == 0) return;
+                try
+                {
+                    var r = el.TransformToAncestor(_root).TransformBounds(new Rect(el.RenderSize));
+                    if (clip != null) r.Intersect(clip.TransformToAncestor(_root).TransformBounds(new Rect(clip.RenderSize)));
+                    if (!r.IsEmpty && r.Width > 0 && r.Height > 0) rects.Add(r);
+                }
+                catch (InvalidOperationException) { } // not in the tree right now
+            }
+            foreach (UIElement c in _dock.Children)
+            {
+                if (c is ScrollViewer sv) Add(_items, sv);
+                else if (c is Border b && b.Child == null && ReferenceEquals(b.Background, Brushes.Transparent)) continue; // the empty middle
+                else if (c is FrameworkElement fe) Add(fe);
+            }
+            if (_centerGroup != null) foreach (UIElement c in _centerGroup.Children) if (c is FrameworkElement fe) Add(fe);
+
+            bool v = Vertical;
+            rects.Sort((a, b) => v ? a.Top.CompareTo(b.Top) : a.Left.CompareTo(b.Left));
+            var merged = new List<Rect>();
+            foreach (var r in rects)
+            {
+                if (merged.Count > 0)
+                {
+                    var last = merged[^1];
+                    double gap = v ? r.Top - last.Bottom : r.Left - last.Right;
+                    if (gap < 18) { last.Union(r); merged[^1] = last; continue; }
+                }
+                merged.Add(r);
+            }
+            double w = _root.ActualWidth, h = _root.ActualHeight, inset = 4, pad = 4;
+            var final = merged.Select(r => v
+                ? new Rect(inset, Math.Max(0, r.Top - pad), Math.Max(0, w - 2 * inset), Math.Min(h, r.Height + 2 * pad))
+                : new Rect(Math.Max(0, r.Left - pad), inset, Math.Min(w, r.Width + 2 * pad), Math.Max(0, h - 2 * inset))).ToList();
+            if (final.Count == _segRects.Count && final.Zip(_segRects).All(t =>
+                    Math.Abs(t.First.X - t.Second.X) < 0.5 && Math.Abs(t.First.Y - t.Second.Y) < 0.5 &&
+                    Math.Abs(t.First.Width - t.Second.Width) < 0.5 && Math.Abs(t.First.Height - t.Second.Height) < 0.5)) return;
+            _segRects = final;
+            while (_segmentLayer.Children.Count > final.Count) _segmentLayer.Children.RemoveAt(_segmentLayer.Children.Count - 1);
+            while (_segmentLayer.Children.Count < final.Count)
+                _segmentLayer.Children.Add(new Border { BorderThickness = new Thickness(1), BorderBrush = SegmentEdge, Background = _segmentFill });
+            for (int i = 0; i < final.Count; i++)
+            {
+                var b = (Border)_segmentLayer.Children[i];
+                var r = final[i];
+                Canvas.SetLeft(b, r.X); Canvas.SetTop(b, r.Y);
+                b.Width = r.Width; b.Height = r.Height;
+                b.CornerRadius = new CornerRadius(Math.Min(10, Math.Min(r.Width, r.Height) / 2));
+            }
+        }
+
+        // ---------------- dragging files onto the bar ----------------
+
+        readonly DispatcherTimer _dropHover = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(650) };
+        FrameworkElement _dropOver;
+
+        /// <summary>The window or pinned-app button under a point on the bar, if any.</summary>
+        FrameworkElement ButtonAt(Point p)
+        {
+            var hit = _root.InputHitTest(p) as DependencyObject;
+            while (hit != null)
+            {
+                if (hit is FrameworkElement fe && (fe.Parent == _items || fe.Parent == _pinned)) return fe;
+                hit = hit is Visual || hit is System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(hit) : LogicalTreeHelper.GetParent(hit);
+            }
+            return null;
+        }
+
+        List<IntPtr> WindowsOf(FrameworkElement el) =>
+            el?.Tag is List<IntPtr> g ? g : el is Border b && _pinnedState.TryGetValue(b, out var st) ? st.Windows : new List<IntPtr>();
+
+        static string[] DroppedFiles(DragEventArgs e) =>
+            e.Data.GetDataPresent(DataFormats.FileDrop) ? e.Data.GetData(DataFormats.FileDrop) as string[] : null;
+
+        static bool Pinnable(string f) =>
+            new[] { ".exe", ".lnk", ".appref-ms", ".url" }.Any(x => f.EndsWith(x, StringComparison.OrdinalIgnoreCase));
+
+        void OnDragOverBar(object sender, DragEventArgs e)
+        {
+            var files = DroppedFiles(e);
+            var target = ButtonAt(e.GetPosition(_root));
+            if (target != _dropOver)
+            {
+                _dropOver = target;
+                _dropHover.Stop();
+                if (WindowsOf(target).Count > 0) _dropHover.Start(); // hold over a button to bring its window up
+            }
+            if (files != null && files.Length > 0 && target?.Tag is string) e.Effects = DragDropEffects.Copy; // open with this app
+            else if (files != null && files.Length > 0 && target == null && files.All(Pinnable)) e.Effects = DragDropEffects.Link; // pin
+            else e.Effects = DragDropEffects.None;
+            e.Handled = true;
+        }
+
+        void OnDropOnBar(object sender, DragEventArgs e)
+        {
+            _dropHover.Stop();
+            var files = DroppedFiles(e);
+            var target = ButtonAt(e.GetPosition(_root));
+            _dropOver = null;
+            e.Handled = true;
+            if (files == null || files.Length == 0) return;
+            if (target?.Tag is string app) OpenWith(app, files);
+            else if (target == null) foreach (var f in files.Where(Pinnable)) _manager.Pin(f);
+        }
+
+        /// <summary>Opens files with a pinned app (or, for an app that can't be given files, the usual way).</summary>
+        static void OpenWith(string app, string[] files)
+        {
+            string exe = app.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) ? Shell.ResolveLink(app) : app;
+            if (string.IsNullOrEmpty(exe) || !File.Exists(exe) || !exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+            {
+                foreach (var f in files) Shell.Open(f);
+                return;
+            }
+            try { Process.Start(new ProcessStartInfo(exe, string.Join(" ", files.Select(f => "\"" + f + "\""))) { UseShellExecute = true }); }
+            catch (Exception ex) { Log.Error(ex, "Open with " + exe); }
         }
 
         // ---------------- appearance ----------------
@@ -560,7 +748,23 @@ namespace MonitorDeck.UI
         {
             var tint = ParseColor(_s.TintColor, Color.FromRgb(0x1B, 0x1D, 0x24));
             byte alpha = (byte)Math.Round(Math.Clamp(_s.Opacity, 0, 100) * 2.55);
-            switch (_s.Style)
+            string style = _s.Style;
+            // Dynamic translucency: solid while a maximized window is on this monitor.
+            if (_s.DynamicTranslucency && _covered) { style = "Solid"; alpha = 255; }
+            if (_s.Segments)
+            {
+                // The window itself is clear (alpha 1 keeps it clickable); the pieces carry the color.
+                Background = new SolidColorBrush(Color.FromArgb(1, tint.R, tint.G, tint.B));
+                Theme.SetBackdrop(Hwnd, Theme.Backdrop.None, 0, 0, 0, 0);
+                var fill = new SolidColorBrush(Color.FromArgb(style == "Solid" ? (byte)255 : Math.Max(alpha, (byte)70), tint.R, tint.G, tint.B));
+                fill.Freeze();
+                _segmentFill = fill;
+                foreach (var b in _segmentLayer.Children.OfType<Border>()) b.Background = fill;
+                _segmentLayer.Visibility = Visibility.Visible;
+                return;
+            }
+            _segmentLayer.Visibility = Visibility.Collapsed;
+            switch (style)
             {
                 case "Solid":
                     Background = new SolidColorBrush(Color.FromRgb(tint.R, tint.G, tint.B));
@@ -587,6 +791,8 @@ namespace MonitorDeck.UI
         void BuildLayout()
         {
             var dock = new DockPanel { LastChildFill = true };
+            _dock = dock;
+            _root.Children.Add(_segmentLayer); // behind everything
             var lead = Vertical ? Dock.Top : Dock.Left;
             var tail = Vertical ? Dock.Bottom : Dock.Right;
             var orientation = Vertical ? Orientation.Vertical : Orientation.Horizontal;
@@ -704,7 +910,9 @@ namespace MonitorDeck.UI
         {
             var leadDock = Vertical ? Dock.Top : Dock.Left;
             var group = new StackPanel { Orientation = orientation };
-            foreach (var el in new FrameworkElement[] { _startHost, _desktops, _pinned })
+            _centerGroup = group;
+            // Start can stay at the start of the bar while the app buttons are centered.
+            foreach (var el in new FrameworkElement[] { _s.StartOnLeft ? null : _startHost, _desktops, _pinned })
                 if (el != null && dock.Children.Contains(el)) { dock.Children.Remove(el); group.Children.Add(el); }
             group.Children.Add(_items);
             if (Vertical) { group.VerticalAlignment = VerticalAlignment.Top; group.HorizontalAlignment = HorizontalAlignment.Stretch; }
@@ -1646,8 +1854,9 @@ namespace MonitorDeck.UI
             if (_reserveWithAppBar && !_s.AutoHide) RegisterAppBar();
             else PlaceAt(BarRect());
 
-            if (_s.AutoHide) { _collapsed = true; _root.Visibility = Visibility.Hidden; PlaceAt(CollapsedRect()); _autoHideTimer.Start(); }
-            else FadeIn();
+            // Maximized-only auto-hide starts out showing unless a maximized window is already over it.
+            if (_s.AutoHide && !(_s.AutoHideWhenMaximized && !_covered)) { _collapsed = true; _root.Visibility = Visibility.Hidden; PlaceAt(CollapsedRect()); _autoHideTimer.Start(); }
+            else { if (_s.AutoHide) _autoHideTimer.Start(); FadeIn(); }
         }
 
         void RegisterAppBar()
@@ -1816,8 +2025,11 @@ namespace MonitorDeck.UI
         {
             if (_fullscreenHidden) return;
             Win32.GetCursorPos(out var p);
+            // Maximized-only auto-hide: with nothing maximized here the bar just stays.
+            bool stay = _s.AutoHideWhenMaximized && !_covered;
             if (_collapsed)
             {
+                if (stay) { Reveal(); return; }
                 var strip = CollapsedRect();
                 // Grow the trigger zone by a pixel so the very edge row always counts.
                 if (p.X >= strip.Left - 1 && p.X <= strip.Right && p.Y >= strip.Top - 1 && p.Y <= strip.Bottom) Reveal();
@@ -1825,7 +2037,7 @@ namespace MonitorDeck.UI
             }
             var r = BarRect();
             bool inside = r.Contains(p.X, p.Y);
-            if (inside || _menuOpen || _manager.IsPreviewOpenFor(this)) { _leaveTicks = 0; return; }
+            if (stay || inside || _menuOpen || _manager.IsPreviewOpenFor(this)) { _leaveTicks = 0; return; }
             if (++_leaveTicks >= 6) { _leaveTicks = 0; Collapse(); }
         }
 
@@ -1879,6 +2091,8 @@ namespace MonitorDeck.UI
             _clockTimer.Stop();
             _autoHideTimer.Stop();
             _statusTimer.Stop();
+            _coverTimer.Stop();
+            _dropHover.Stop();
             if (_trayFlyout != null) _trayFlyout.IsOpen = false;
             if (_appBarRegistered)
             {

@@ -257,6 +257,14 @@ namespace MonitorDeck.Core
         public string WindowsOn { get; set; } = "All taskbars";
         public bool GroupByApp { get; set; }
         public bool AutoHide { get; set; }
+        /// <summary>With auto-hide: stay showing, and only slide away while a maximized window covers the bar.</summary>
+        public bool AutoHideWhenMaximized { get; set; }
+        /// <summary>See-through normally, solid while a window is maximized on that monitor.</summary>
+        public bool DynamicTranslucency { get; set; }
+        /// <summary>Draw the bar as separate floating pieces (Start and apps, tray and clock) instead of one strip.</summary>
+        public bool Segments { get; set; }
+        /// <summary>With centered buttons, keep the Start button at the start of the bar.</summary>
+        public bool StartOnLeft { get; set; }
         public bool HideForFullscreen { get; set; } = true;
         public bool ShowPreviews { get; set; } = true;
         public bool ShowClock { get; set; } = true;

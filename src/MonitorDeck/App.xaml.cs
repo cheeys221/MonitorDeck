@@ -37,6 +37,30 @@ namespace MonitorDeck
                 Shutdown();
                 return;
             }
+            int searchArg = Array.IndexOf(e.Args, "--search-test");
+            if (searchArg >= 0 && searchArg + 1 < e.Args.Length)
+            {
+                // Lists the user folders as the Start menu would, then searches them and the settings catalog.
+                var sb = new System.Text.StringBuilder();
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                Core.FileIndex.Warm();
+                while (!Core.FileIndex.Ready && clock.Elapsed.TotalSeconds < 120) System.Threading.Thread.Sleep(100);
+                sb.AppendLine($"index ready: {Core.FileIndex.Ready} after {clock.Elapsed.TotalSeconds:0.0}s");
+                foreach (var q in new[] { "screenshot", "png", "minecraft", "readme", "pictures" })
+                {
+                    var t = System.Diagnostics.Stopwatch.StartNew();
+                    var hits = Core.FileIndex.Find(q, 5);
+                    sb.AppendLine($"files '{q}' ({t.Elapsed.TotalMilliseconds:0} ms): " + string.Join(" | ", hits.Select(h => (h.Folder ? "[dir] " : "") + h.Name)));
+                }
+                foreach (var q in new[] { "wifi", "bluetooth", "uninstall", "device", "dark mode", "env" })
+                    sb.AppendLine($"settings '{q}': " + string.Join(" | ", Core.SettingsCatalog.Find(q, 5).Select(i => $"{i.Name} -> {i.Target}")));
+                sb.AppendLine("downloads folder: " + Core.KnownFolders.Downloads);
+                sb.AppendLine("classic menus now: " + Core.ShellTweaks.ClassicContextMenus);
+                sb.AppendLine("accent now: " + Core.ShellTweaks.CurrentAccent());
+                System.IO.File.WriteAllText(System.IO.Path.Combine(e.Args[searchArg + 1], "search-test.txt"), sb.ToString());
+                Shutdown();
+                return;
+            }
             int sndArg = Array.IndexOf(e.Args, "--cat-sounds");
             if (sndArg >= 0 && sndArg + 1 < e.Args.Length) { UI.CatSounds.WriteSynth(e.Args[sndArg + 1]); Shutdown(); return; }
             int catArg = Array.IndexOf(e.Args, "--cat-test");

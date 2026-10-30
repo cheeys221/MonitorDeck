@@ -572,6 +572,9 @@
                                     <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" Text="{Binding Value, ElementName=TaskbarButtonWidthSlider, StringFormat='{}{0:0} px  (buttons with titles)'}"/>
                                 </StackPanel>
                                 <CheckBox Content="Show icons only (no window titles)" IsChecked="{Binding Taskbar.IconsOnly}" Margin="0,12,0,4"/>
+                                <CheckBox Content="Keep the Start button at the start of the bar when buttons are centered" IsChecked="{Binding Taskbar.StartOnLeft}" Margin="0,4,0,4"/>
+                                <CheckBox Content="Split the bar into floating segments (Start and apps, tray and clock)" IsChecked="{Binding Taskbar.Segments}" Margin="0,4,0,4"/>
+                                <CheckBox Content="Dynamic translucency: see-through, but solid while a window is maximized on that monitor" IsChecked="{Binding Taskbar.DynamicTranslucency}" Margin="0,4,0,4"/>
                                 <CheckBox Content="Smooth animations" IsChecked="{Binding Taskbar.Animations}" Margin="0,4,0,4"/>
                                 <TextBlock Style="{StaticResource Sub}" Margin="0,6,0,0" Text="Acrylic is frosted glass, Blur is clear glass, Transparent is see-through with no blur, Solid is opaque. Opacity sets how strong the tint color is."/>
                             </StackPanel>
@@ -609,6 +612,8 @@
                                 <TextBlock Text="Behavior" Style="{StaticResource H2}"/>
                                 <CheckBox Content="Hide the taskbar while an app is full screen on that monitor" IsChecked="{Binding Taskbar.HideForFullscreen}"/>
                                 <CheckBox Content="Auto-hide (slides away until you move the mouse to the edge)" IsChecked="{Binding Taskbar.AutoHide}"/>
+                                <CheckBox Content="Only auto-hide while a maximized window covers the bar" IsChecked="{Binding Taskbar.AutoHideWhenMaximized}" Margin="24,2,0,4"
+                                          IsEnabled="{Binding Taskbar.AutoHide}"/>
                                 <StackPanel Orientation="Horizontal" Margin="0,4,0,4">
                                     <TextBlock Text="Show open apps on" VerticalAlignment="Center" Width="150"/>
                                     <ComboBox x:Name="WindowsOnPicker" Width="300" SelectedItem="{Binding Taskbar.WindowsOn}" ItemsSource="{Binding WindowsOnChoices, RelativeSource={RelativeSource AncestorType=Window}}"/>
@@ -782,7 +787,15 @@
                         <Border Style="{StaticResource Card}">
                             <StackPanel>
                                 <TextBlock Text="Taskbar themes" Style="{StaticResource H2}"/>
-                                <TextBlock Style="{StaticResource Sub}" Text="Save the current look (edge, size, style, colors, icons) under a name, switch between saved looks, or share one as a file."/>
+                                <TextBlock Style="{StaticResource Sub}" Text="Start from a classic style, or save the current look (edge, size, style, colors, icons) under a name, switch between saved looks, or share one as a file."/>
+                                <WrapPanel Margin="0,0,0,10">
+                                    <TextBlock Text="Styles:" VerticalAlignment="Center" Margin="0,0,10,6"/>
+                                    <Button Content="Windows 11" Tag="Windows 11" Click="TaskbarPreset_Click" Margin="0,0,6,6"/>
+                                    <Button Content="Windows 10" Tag="Windows 10" Click="TaskbarPreset_Click" Margin="0,0,6,6"/>
+                                    <Button Content="Windows 8" Tag="Windows 8" Click="TaskbarPreset_Click" Margin="0,0,6,6"/>
+                                    <Button Content="Windows 7" Tag="Windows 7" Click="TaskbarPreset_Click" Margin="0,0,6,6"/>
+                                    <Button Content="Floating segments" Tag="Segments" Click="TaskbarPreset_Click" Margin="0,0,6,6"/>
+                                </WrapPanel>
                                 <StackPanel Orientation="Horizontal">
                                     <TextBox x:Name="ThemeName" Width="220"/>
                                     <Button Content="Save current look" Margin="8,0,0,0" Click="ThemeSave_Click"/>
@@ -807,6 +820,10 @@
                                 <CheckBox Content="Use MonitorDeck's Start menu (instead of Windows' Start)" IsChecked="{Binding StartMenu.Enabled}"/>
                                 <CheckBox Content="Show recent files" IsChecked="{Binding StartMenu.ShowRecent}"/>
                                 <CheckBox Content="Show power buttons (lock, sleep, sign out, restart, shut down)" IsChecked="{Binding StartMenu.ShowPowerButtons}"/>
+                                <CheckBox Content="Show places (your folders, This PC, Control Panel, Settings, Run…) with folders opening as cascading menus" IsChecked="{Binding StartMenu.ShowPlaces}"/>
+                                <CheckBox Content="Search finds Windows settings and Control Panel tools" IsChecked="{Binding StartMenu.SearchSettings}"/>
+                                <CheckBox Content="Search finds files and folders in your user folders" IsChecked="{Binding StartMenu.SearchFiles}"/>
+                                <TextBlock Style="{StaticResource Sub}" Margin="0,6,0,0" Text="With nothing typed, the arrow keys move through the places; Right opens a folder's menu, Left goes back, Enter opens."/>
                             </StackPanel>
                         </Border>
                         <Border Style="{StaticResource Card}">
@@ -1351,6 +1368,34 @@
                     <StackPanel x:Name="PageLook" Style="{StaticResource Page}">
                         <TextBlock Text="Look &amp; feel" Style="{StaticResource H1}"/>
                         <TextBlock Style="{StaticResource Sub}" Text="Window borders and rules, light/dark on a schedule, night light, cursor helpers and power plans."/>
+
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Text="Right-click menus" Style="{StaticResource H2}"/>
+                                <CheckBox x:Name="ClassicMenusBox" Content="Full right-click menus in File Explorer (Windows 10 style, no &quot;Show more options&quot;)" Click="ClassicMenus_Click" Loaded="ClassicMenusBox_Loaded"/>
+                                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                    <Button Content="Restart File Explorer" Click="RestartExplorer_Click"/>
+                                    <TextBlock Style="{StaticResource Sub}" VerticalAlignment="Center" Margin="12,0,0,0" Text="Needed for the menu change to show. Open folder windows will close."/>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Text="Windows accent color" Style="{StaticResource H2}"/>
+                                <TextBlock Style="{StaticResource Sub}" Text="Don't be blue: give Windows your own accent color (Start, highlights, links, toggles, and optionally title bars). Windows' own color is kept so you can put it back."/>
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="Color" VerticalAlignment="Center" Width="80"/>
+                                    <StackPanel Orientation="Horizontal"><Border Style="{StaticResource ColorSwatch}" Background="{Binding Pro.Windows.WindowsAccent}"/><TextBox Width="100" Text="{Binding Pro.Windows.WindowsAccent}"/></StackPanel>
+                                </StackPanel>
+                                <CheckBox Content="Color window title bars too" IsChecked="{Binding Pro.Windows.AccentTitleBars}" Margin="0,8,0,0"/>
+                                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                    <Button Content="Apply to Windows" Style="{StaticResource AccentButton}" Click="AccentApply_Click"/>
+                                    <Button Content="Put Windows' color back" Margin="8,0,0,0" Click="AccentRestore_Click"/>
+                                </StackPanel>
+                                <TextBlock Style="{StaticResource Sub}" Margin="0,6,0,0" Text="Some parts of Windows pick up the new color only after you sign out and back in."/>
+                            </StackPanel>
+                        </Border>
 
                         <Border Style="{StaticResource Card}">
                             <StackPanel>
