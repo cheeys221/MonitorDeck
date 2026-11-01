@@ -200,9 +200,13 @@ namespace MonitorDeck.UI
                 bool left = (Win32.GetAsyncKeyState(0x01) & 0x8000) != 0;
                 bool button = left || (Win32.GetAsyncKeyState(0x02) & 0x8000) != 0;
                 var dragging = _pets.FirstOrDefault(p => p.Win.Dragging);
+                // A window's minimize / maximize / close buttons always win: over them the pets let clicks through,
+                // can't be picked up, and don't pounce on the pointer.
+                bool atButtons = AtCaptionButtons(cur);
+                foreach (var p in _pets) p.Win.ClickThrough(atButtons && !p.Win.Dragging);
                 // Picking a pet up: a press on it starts the drag even if the click didn't reach its (moving) window,
                 // and letting go of the button always ends it. The front-most pet under the pointer is the one picked up.
-                if (left && !_leftWasDown && dragging == null && _lastSet == null)
+                if (left && !_leftWasDown && dragging == null && _lastSet == null && !atButtons)
                 {
                     var hit = _pets.LastOrDefault(p => p.Win.IsOnCat(cur));
                     if (hit != null) { hit.Win.BeginDrag(); dragging = hit; }
@@ -237,7 +241,7 @@ namespace MonitorDeck.UI
                 else { _struggle = 0; _reversals.Clear(); _lastPull = default; }
                 // How long the pointer has been still (moves a pet makes don't count); nobody hunts while a button's held.
                 bool moved = Math.Abs(cur.X - _lastCur.X) + Math.Abs(cur.Y - _lastCur.Y) > 1 && _lastSet == null;
-                _still = moved || button ? 0 : _still + dt;
+                _still = moved || button || atButtons ? 0 : _still + dt;
                 _lastCur = cur;
 
                 var brains = _pets.Select(p => p.Brain).ToList();
@@ -270,6 +274,40 @@ namespace MonitorDeck.UI
                 foreach (var pet in _pets) pet.Win.Follow();
             }
             catch (Exception ex) { Log.Error(ex, "Pet frame"); }
+        }
+
+        POINT _btnAt = new POINT { X = int.MinValue };
+        bool _btnWas;
+        int _btnTick;
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr hwnd);
+
+        /// <summary>
+        /// Is the pointer on a window's minimize / maximize / close buttons? That's the top-right corner of the
+        /// front-most app window under the pointer (not counting the pets): wide enough for the three standard buttons
+        /// and for apps that draw their own title bar (browsers, Discord, Spotify, VS Code…). Rechecked when the
+        /// pointer moves, and a few times a second while it's still (windows move under it).
+        /// </summary>
+        bool AtCaptionButtons(POINT p)
+        {
+            if (p.X == _btnAt.X && p.Y == _btnAt.Y && _btnTick++ % 10 != 0) return _btnWas;
+            _btnAt = p;
+            bool found = false, result = false;
+            Win32.EnumWindows((h, l) =>
+            {
+                // Front to back: the first visible window here is the one the click would go to.
+                if (!Win32.IsWindowVisible(h) || Win32.IsIconic(h) || WindowUtil.IsOwn(h) || WindowUtil.IsCloaked(h)) return true;
+                var f = WindowUtil.GetFrame(h);
+                if (p.X < f.Left || p.X >= f.Right || p.Y < f.Top || p.Y >= f.Bottom) return true;
+                found = true;
+                if (!WindowUtil.IsAppWindow(h)) return false;
+                uint dpi = GetDpiForWindow(h);
+                double k = (dpi == 0 ? 96 : dpi) / 96.0;
+                result = p.X >= f.Right - 170 * k && p.Y <= f.Top + 52 * k;
+                return false;
+            }, IntPtr.Zero);
+            _btnWas = found && result;
+            return _btnWas;
         }
 
         string _lastStack = "";
@@ -537,6 +575,17 @@ namespace MonitorDeck.UI
             }
 
             /// <summary>Is a screen point on the cat's body (a generous oval, so a walking cat is easy to catch)?</summary>
+            bool _clickThrough;
+
+            /// <summary>Lets clicks pass straight through the pet to whatever is under it (and back).</summary>
+            public void ClickThrough(bool on)
+            {
+                if (on == _clickThrough || _hwnd == IntPtr.Zero) return;
+                _clickThrough = on;
+                var ex = Win32.GetExStyle(_hwnd);
+                Win32.SetExStyle(_hwnd, on ? ex | Win32.WS_EX_TRANSPARENT : ex & ~Win32.WS_EX_TRANSPARENT);
+            }
+
             public bool IsOnCat(POINT p)
             {
                 if (_hidden) return false;
