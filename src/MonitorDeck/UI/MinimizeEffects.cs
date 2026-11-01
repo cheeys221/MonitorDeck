@@ -394,13 +394,15 @@ namespace MonitorDeck.UI
         /// the funnel and squeezes into the button. The picture is one mesh the graphics card bends smoothly, so there
         /// are no steps or tearing. (Mirrored for a bar at the top.)
         /// </summary>
-        void GenieMesh(Anim a, double t)
+        void GenieMesh(Anim a, double t) => Genie(a.Mesh, a.Visible, a.To, a.Origin, t);
+
+        /// <summary>The genie bend (shared by minimize and close): picture <paramref name="v"/> pours into <paramref name="to"/>.</summary>
+        static void Genie(MeshView m, RECT v, RECT to, Point origin, double t)
         {
-            var v = a.Visible;
             double x0 = v.Left, x1 = v.Right, y0 = v.Top, y1 = v.Bottom;
-            double ty = Center(a.To).Y;
+            double ty = Center(to).Y;
             bool up = ty < (y0 + y1) / 2;
-            double iconW = Math.Max(16, a.To.Width * 0.7), tcx = Center(a.To).X;
+            double iconW = Math.Max(16, to.Width * 0.7), tcx = Center(to).X;
             double tl = tcx - iconW / 2, tr = tcx + iconW / 2;
 
             // Work in "down" space, where the button is below the window.
@@ -410,7 +412,6 @@ namespace MonitorDeck.UI
             double slide = EaseInOut(Clamp01((t - 0.18) / 0.82)); // phase 2: the picture pours into the button
             double shift = slide * (TY - Y0);
 
-            var m = a.Mesh;
             for (int r = 0; r <= m.Rows; r++)
             {
                 double s = (double)r / m.Rows;            // 0 = top of the window, 1 = bottom
@@ -419,7 +420,7 @@ namespace MonitorDeck.UI
                 double f = Smooth((yd - Y0) / span) * curve;
                 double left = x0 + (tl - x0) * f, right = x1 + (tr - x1) * f;
                 double y = up ? -yd : yd;
-                m.SetRow(r, left - a.Origin.X, right - a.Origin.X, y - a.Origin.Y);
+                m.SetRow(r, left - origin.X, right - origin.X, y - origin.Y);
             }
             m.Commit(t < 0.88 ? 1 : 1 - (t - 0.88) / 0.12);
         }

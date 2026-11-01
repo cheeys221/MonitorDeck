@@ -29,7 +29,7 @@ namespace MonitorDeck.UI
     /// </summary>
     public sealed partial class MinimizeEffects
     {
-        public static readonly string[] CloseStyles = { "Off", "Explosion", "Burn away", "Shatter", "Disintegrate", "TV off", "Black hole", "Melt", "Glitch", "Shredder", "Fly away", "Pixelate",
+        public static readonly string[] CloseStyles = { "Off", "Genie", "Explosion", "Burn away", "Shatter", "Disintegrate", "TV off", "Black hole", "Melt", "Glitch", "Shredder", "Fly away", "Pixelate",
             "Minecraft", "Game Over", "Coin collect", "K.O.", "Line clear", "Teleport", "Brick breaker", "Space shooter", "Fruit slice", "Wasted", "You died", "Snake",
             "Balloon pop", "Butterflies", "Fireworks", "Ink in water", "Unzip", "Paper plane" };
 
@@ -47,6 +47,18 @@ namespace MonitorDeck.UI
             public DateTime At;
             public long Taken;  // Stopwatch ticks just before the picture was taken
             public double Ttl;  // seconds it stays usable
+            public RECT? Target; // Genie: its taskbar button (filled in from the taskbar's thread), if it has one
+        }
+
+        /// <summary>For the genie close: looks up where the window's taskbar button is (on the taskbar's own thread).</summary>
+        void FindTarget(IntPtr h, Primed p)
+        {
+            if (_closeStyle != "Genie") return;
+            _ui.BeginInvoke(new Action(() =>
+            {
+                try { if (_engine.Taskbars?.IconRectFor(h) is RECT r && r.Width > 0) p.Target = r; }
+                catch { } // no MonitorDeck taskbar button: it pours down to the screen's edge instead
+            }));
         }
 
         readonly Dictionary<IntPtr, long> _goneEarly = new Dictionary<IntPtr, long>(); // windows that went before their picture was ready (under _lock)
@@ -218,6 +230,7 @@ namespace MonitorDeck.UI
 
         void Keep(IntPtr h, Primed shot)
         {
+            FindTarget(h, shot);
             var r = shot.Rect;
             bool closedAlready = false;
             lock (_lock)
@@ -259,6 +272,7 @@ namespace MonitorDeck.UI
                 "Explosion" or "Shatter" or "Disintegrate" or "Shredder" or "Fly away" or "Minecraft" or "Coin collect" or "K.O." or "Line clear" or "Teleport"
                     or "Brick breaker" or "Space shooter" or "Fruit slice" or "You died" or "Snake"
                     or "Balloon pop" or "Butterflies" or "Fireworks" or "Unzip" or "Paper plane" => Union(r, mon),
+                "Genie" => Union(r, mon),
                 "Ink in water" => Inflate(r, (int)(Math.Max(r.Width, r.Height) * 0.12) + 20),
                 "Wasted" => Inflate(r, (int)(Math.Max(r.Width, r.Height) * 0.08) + 20),
                 "Game Over" => Inflate(r, 20),
@@ -471,6 +485,37 @@ namespace MonitorDeck.UI
             public readonly List<double> FrameTimes = new List<double>();
             public readonly List<ModelVisual3D> Visuals = new List<ModelVisual3D>();
             public readonly List<UIElement> Elements = new List<UIElement>();
+            public readonly List<MeshView> Meshes = new List<MeshView>();
+        }
+
+        /// <summary>
+        /// Genie: the window pours into its taskbar button like the minimize genie (or, with no button on a MonitorDeck
+        /// taskbar, down into the bottom edge of its screen), and a soft glow winks out where it went in.
+        /// </summary>
+        Action<double, double> GenieClose(CloseAnim a, Primed p)
+        {
+            var r = p.Rect;
+            var mon = Monitors.FromPoint(r.Left + r.Width / 2, r.Top + r.Height / 2).Bounds;
+            int cx = Math.Clamp(r.Left + r.Width / 2, mon.Left + 30, mon.Right - 30);
+            var target = p.Target ?? new RECT(cx - 22, mon.Bottom - 40, cx + 22, mon.Bottom);
+            // A button off to the side (a side taskbar) has no funnel along the way; pour downward instead.
+            var tc0 = Center(target);
+            if (Math.Abs(tc0.Y - Center(r).Y) < r.Height / 2.0 && (target.Right < r.Left || target.Left > r.Right))
+                target = new RECT(cx - 22, mon.Bottom - 40, cx + 22, mon.Bottom);
+            var tc = Center(target);
+            bool up = tc.Y < Center(r).Y;
+            var mesh = _overlay.AddMesh(p.Picture);
+            a.Meshes.Add(mesh);
+            double size = Math.Max(110, target.Width * 2.6);
+            var glow = Add(a, Blob(size, Glow((0, 0xF0FFFFFF), (0.18, 0xC0D8ECFF), (0.45, 0x6090C8FF), (1, 0x0090C8FF))));
+            At(glow, tc.X, tc.Y, 0.3, 0);
+            return (t, s) =>
+            {
+                Genie(mesh, r, target, _overlay.Origin, Math.Min(1, t / 0.86));
+                // The glow where it went in: swells as the last of the window pours in, then fades.
+                double g = Phase(t, 0.62, 1.0);
+                At(glow, tc.X, tc.Y + (up ? 6 : -6), 0.35 + 0.85 * g, Math.Sin(Math.PI * g) * 0.95);
+            };
         }
 
         static readonly string[] ShaderStyles = { "Burn away", "Black hole", "Melt", "Glitch", "Pixelate", "Game Over", "Teleport", "Wasted", "You died", "Ink in water" };
@@ -503,7 +548,7 @@ namespace MonitorDeck.UI
 
         static double CloseDuration(string style) => style switch
         {
-            "Explosion" => 1100, "Burn away" => 1500, "Shatter" => 1300, "Disintegrate" => 1600,
+            "Genie" => 720, "Explosion" => 1100, "Burn away" => 1500, "Shatter" => 1300, "Disintegrate" => 1600,
             "TV off" => 700, "Black hole" => 1000, "Glitch" => 750, "Shredder" => 1500, "Fly away" => 750, "Pixelate" => 900,
             "Minecraft" => 1700, "Game Over" => 1700, "Coin collect" => 1100, "K.O." => 1500, "Line clear" => 1300, "Teleport" => 1100,
             "Brick breaker" => 1900, "Space shooter" => 2000, "Fruit slice" => 1300, "Wasted" => 2000, "You died" => 2400, "Snake" => 1900,
@@ -513,6 +558,7 @@ namespace MonitorDeck.UI
         /// <summary>Sets up the chosen effect and returns its per-frame drawing.</summary>
         Action<double, double> MakeClose(CloseAnim a, Primed p, string style, int ext) => style switch
                 {
+                    "Genie" => GenieClose(a, p),
                     "Explosion" => Explosion(a, p),
                     "Burn away" => BurnAway(a, p),
                     "Shatter" => Shatter(a, p),
@@ -579,8 +625,10 @@ namespace MonitorDeck.UI
             _closes.Remove(a);
             foreach (var v in a.Visuals) _overlay.RemoveVisual(v);
             foreach (var e in a.Elements) _overlay.Layer.Children.Remove(e);
+            foreach (var m in a.Meshes) _overlay.RemoveMesh(m);
             a.Visuals.Clear();
             a.Elements.Clear();
+            a.Meshes.Clear();
         }
 
         T Add<T>(CloseAnim a, T e) where T : UIElement
