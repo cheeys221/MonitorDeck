@@ -120,12 +120,17 @@ namespace MonitorDeck.UI
             Show();
             Win32.SetWindowPos(Hwnd, above == IntPtr.Zero ? IntPtr.Zero /* HWND_TOP */ : above, r.Left - Pad, r.Top - Pad, r.Width + Pad * 2, r.Height + Pad * 2, Win32.SWP_NOACTIVATE);
             var started = DateTime.UtcNow;
+            Win32.GetWindowRect(host, out var hostAt);
             _timer = new DispatcherTimer(DispatcherPriority.Render, Dispatcher) { Interval = TimeSpan.FromMilliseconds(15) };
             _timer.Tick += (s, e) =>
             {
                 _t = (DateTime.UtcNow - started).TotalSeconds;
                 _view.InvalidateVisual();
-                if (_t > 0.8 || !Win32.IsWindow(host)) { _timer.Stop(); Close(); done?.Invoke(); }
+                // Gone at once if the app moves or is clicked: a copy left behind would look like the app glitching.
+                Win32.GetWindowRect(host, out var now);
+                bool moved = now.Left != hostAt.Left || now.Top != hostAt.Top || now.Width != hostAt.Width || now.Height != hostAt.Height;
+                bool pressed = (Win32.GetAsyncKeyState(0x01) & 0x8000) != 0 || (Win32.GetAsyncKeyState(0x02) & 0x8000) != 0;
+                if (_t > 0.8 || !Win32.IsWindow(host) || moved || pressed) { _timer.Stop(); Close(); done?.Invoke(); }
             };
             _timer.Start();
         }

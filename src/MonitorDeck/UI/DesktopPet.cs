@@ -439,12 +439,33 @@ namespace MonitorDeck.UI
             return Math.Sqrt(dx * dx + dy * dy);
         }
 
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+        struct GUITHREADINFO { public int cbSize, flags; public IntPtr active, focus, capture, menuOwner, moveSize, caret; public RECT caretRect; }
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint thread, ref GUITHREADINFO info);
+
+        /// <summary>
+        /// Is the person using this window right now? A mouse button is held, a window is being moved or resized, or
+        /// the pointer is over the window they're working in. Pets leave such a window alone: a swat that slides it
+        /// fights a drag, and the picture a bat takes makes some apps (Steam and other Chrome-based ones) stutter.
+        /// </summary>
+        static bool InUse(IntPtr h)
+        {
+            if ((Win32.GetAsyncKeyState(0x01) & 0x8000) != 0 || (Win32.GetAsyncKeyState(0x02) & 0x8000) != 0) return true;
+            var info = new GUITHREADINFO { cbSize = System.Runtime.InteropServices.Marshal.SizeOf<GUITHREADINFO>() };
+            if (GetGUIThreadInfo(0, ref info) && (info.flags & 0x2 /* GUI_INMOVESIZE */) != 0) return true;
+            var fg = Win32.GetForegroundWindow();
+            if (fg == IntPtr.Zero || (fg != h && Win32.GetAncestor(fg, 3 /* GA_ROOTOWNER */) != h && Win32.GetAncestor(h, 3) != fg)) return false;
+            Win32.GetCursorPos(out var c);
+            var f = WindowUtil.GetFrame(h);
+            return c.X >= f.Left - 8 && c.X < f.Right + 8 && c.Y >= f.Top - 8 && c.Y < f.Bottom + 8;
+        }
+
         /// <summary>A pet batted at a bit of an app: a copy of it jiggles where it is (the app itself is never touched).</summary>
         void Wobble(string key, int dir)
         {
             if (_wobbling >= 3 || !_bitRects.TryGetValue(key, out var r)) return;
             var host = KeyHandle(CatBrain.WindowOf(key));
-            if (host == IntPtr.Zero || !Win32.IsWindow(host)) return;
+            if (host == IntPtr.Zero || !Win32.IsWindow(host) || InUse(host)) return;
             _wobbling++;
             var d = _d;
             System.Threading.Tasks.Task.Run(() =>
@@ -475,12 +496,17 @@ namespace MonitorDeck.UI
         {
             if (key != null && key.StartsWith("e:")) { Wobble(key, dx); return; }
             var h = KeyHandle(key);
-            if (h == IntPtr.Zero || !Win32.IsWindow(h) || Win32.IsZoomed(h) || Win32.IsIconic(h) || WindowUtil.IsOwn(h)) return;
+            if (h == IntPtr.Zero || !Win32.IsWindow(h) || Win32.IsZoomed(h) || Win32.IsIconic(h) || WindowUtil.IsOwn(h) || InUse(h)) return;
             Win32.GetWindowRect(h, out var start);
             int step = 0;
             var t = new DispatcherTimer(DispatcherPriority.Send, _d) { Interval = TimeSpan.FromMilliseconds(16) };
             t.Tick += (s, e) =>
             {
+                // Stop the moment the person grabs it (or it moved some other way): their move wins.
+                Win32.GetWindowRect(h, out var now);
+                int wantX = start.Left + (int)Math.Round(dx * (1 - Math.Pow(1 - step / 6.0, 3)));
+                int wantY = start.Top + (int)Math.Round(dy * (1 - Math.Pow(1 - step / 6.0, 3)));
+                if (!Win32.IsWindow(h) || InUse(h) || now.Left != wantX || now.Top != wantY) { t.Stop(); return; }
                 step++;
                 double k = 1 - Math.Pow(1 - step / 6.0, 3);
                 Win32.SetWindowPos(h, IntPtr.Zero, start.Left + (int)Math.Round(dx * k), start.Top + (int)Math.Round(dy * k), 0, 0,
