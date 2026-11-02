@@ -46,7 +46,7 @@ namespace MonitorDeck.UI
 
         IntPtr HookProc(int code, IntPtr wParam, IntPtr lParam)
         {
-            if (code >= 0)
+            if (code >= 0 && !ShareManager.ControllingRemote) // keys meant for the other PC
             {
                 var k = Marshal.PtrToStructure<KBDLLHOOKSTRUCT>(lParam);
                 int msg = wParam.ToInt32();

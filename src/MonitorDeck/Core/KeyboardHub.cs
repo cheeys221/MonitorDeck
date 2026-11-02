@@ -70,7 +70,7 @@ namespace MonitorDeck.Core
 
         IntPtr Hook(int code, IntPtr wParam, IntPtr lParam)
         {
-            if (code < 0) return Win32.CallNextHookEx(_hook, code, wParam, lParam);
+            if (code < 0 || ShareManager.ControllingRemote) return Win32.CallNextHookEx(_hook, code, wParam, lParam); // keys meant for the other PC
             var k = Marshal.PtrToStructure<KBDLLHOOKSTRUCT>(lParam);
             if ((k.flags & LLKHF_INJECTED) != 0) return Win32.CallNextHookEx(_hook, code, wParam, lParam); // our own typing
             int msg = wParam.ToInt32();

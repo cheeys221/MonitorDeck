@@ -113,6 +113,7 @@ namespace MonitorDeck.Core
             if ((info.flags & Win32.LLMHF_INJECTED) != 0) return false; // ignore programmatic moves (including ours)
             var p = info.pt;
             if (At(p.X, p.Y) != null) return false; // still on a screen: nothing to do
+            if (ShareManager.ControllingRemote || ShareManager.ClaimsEdge(p.X, p.Y)) return false; // crossing to the other PC
 
             Win32.GetCursorPos(out var cur);
             var m = At(cur.X, cur.Y);

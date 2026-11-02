@@ -147,7 +147,7 @@ namespace MonitorDeck.UI
 
         IntPtr MouseHook(int code, IntPtr w, IntPtr l)
         {
-            if (code >= 0 && (int)w == 0x0201) // WM_LBUTTONDOWN: check the button under it on the worker
+            if (code >= 0 && (int)w == 0x0201 && !ShareManager.ControllingRemote) // WM_LBUTTONDOWN: check the button under it on the worker
             {
                 var m = Marshal.PtrToStructure<MSLL>(l);
                 _clicks.Add(new POINT(m.x, m.y));
@@ -157,7 +157,7 @@ namespace MonitorDeck.UI
 
         IntPtr KeyHook(int code, IntPtr w, IntPtr l)
         {
-            if (code >= 0 && ((int)w == 0x0100 || (int)w == 0x0104))
+            if (code >= 0 && ((int)w == 0x0100 || (int)w == 0x0104) && !ShareManager.ControllingRemote)
             {
                 var k = Marshal.PtrToStructure<KBLL>(l);
                 bool alt = (k.flags & 0x20) != 0, ctrl = GetAsyncKeyState(0x11) < 0;

@@ -49,6 +49,8 @@ namespace MonitorDeck.Core
         public UI.DesktopPet Pet { get; } = new UI.DesktopPet();
         public FocusMode Focus { get; }
         public SettingsSync Sync { get; }
+        /// <summary>Sharing the mouse, keyboard, clipboard and dragged files with another PC.</summary>
+        public ShareManager Share { get; }
         UI.DockBar _dock;
 
         /// <summary>A short on-screen message.</summary>
@@ -71,6 +73,7 @@ namespace MonitorDeck.Core
             Clipboard = new UI.ClipboardManager(this);
             Focus = new FocusMode(this);
             Sync = new SettingsSync(this);
+            Share = new ShareManager(this);
             Triggers = new TriggerEngine(this);
             _displayChangeDebounce.Tick += (s, e) => { _displayChangeDebounce.Stop(); OnDisplaysChanged(); };
         }
@@ -162,6 +165,7 @@ namespace MonitorDeck.Core
             Fader.Configure(Settings.Fade);
             Wallpaper.Configure(Settings.Wallpaper);
             Mouse.Configure(Settings.Mouse);
+            Safe(() => Share.Configure(Settings.Share));
             TitleBar.Configure(Settings.TitleBar);
             UpdateLocationTracking();
             Taskbars.Configure(Settings.Taskbar);
@@ -184,6 +188,7 @@ namespace MonitorDeck.Core
             ("fade", Settings.Fade, () => Fader.Configure(Settings.Fade)),
             ("wallpaper", Settings.Wallpaper, () => { Wallpaper.Configure(Settings.Wallpaper); if (Settings.Wallpaper.Enabled) Wallpaper.Apply(false); }),
             ("mouse", Settings.Mouse, () => Mouse.Configure(Settings.Mouse)),
+            ("share", Settings.Share, () => Share.Configure(Settings.Share)),
             ("titlebar", Settings.TitleBar, () => { TitleBar.Configure(Settings.TitleBar); UpdateLocationTracking(); }),
             ("taskbar", Settings.Taskbar, null), // handled field by field below
             ("widgets", Settings.Widgets, () => Widgets.Refresh()),
@@ -390,6 +395,7 @@ namespace MonitorDeck.Core
             Safe(() =>
             {
                 Mouse.RefreshMonitors();
+                Share.RefreshMonitors();
                 Fader.Rebuild();
                 Taskbars.Rebuild();
                 Widgets.Rebuild();
@@ -475,6 +481,7 @@ namespace MonitorDeck.Core
         {
             Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnSystemDisplaySettingsChanged;
             Microsoft.Win32.SystemEvents.SessionSwitch -= OnSessionSwitch;
+            Safe(() => Share.Dispose()); // first, so the pointer is never left parked on this PC
             Safe(() => Taskbars.Dispose());
             Safe(() => Widgets.Dispose());
             Safe(() => AltTab.Dispose());

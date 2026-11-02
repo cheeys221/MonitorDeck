@@ -63,7 +63,52 @@ namespace MonitorDeck.UI
                 InitExtras();
                 StartLiveApply();
                 ShowHotkeyStatus("");
+                ShowShareStatus();
+                _engine.Share.StatusChanged += ShowShareStatus;
             };
+            Closed += (s, e) => _engine.Share.StatusChanged -= ShowShareStatus;
+        }
+
+        // ---------- Share with another PC ----------
+
+        public string[] ShareSides => ShareSettings.Sides;
+
+        void ShowShareStatus()
+        {
+            ShareStatusText.Text = _engine.Share.Status;
+            ShareThisPcText.Text = "This PC: " + ShareManager.ThisPc;
+        }
+
+        void ShareCopyKey_Click(object sender, RoutedEventArgs e)
+        {
+            try { Clipboard.SetText(_engine.Settings.Share.Key ?? ""); SetStatus("Pairing key copied. Paste it into MonitorDeck on the other PC."); }
+            catch { SetStatus("Couldn't copy the key. Try again."); }
+        }
+
+        void ShareNewKey_Click(object sender, RoutedEventArgs e)
+        {
+            if (MessageBox.Show(this, "Make a new pairing key? The other PC will need the new key too.", "MonitorDeck", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+            _engine.Settings.Share.Key = ShareSettings.NewKey();
+        }
+
+        void ShareFolder_Click(object sender, RoutedEventArgs e)
+        {
+            var dlg = new Microsoft.Win32.OpenFolderDialog { Title = "Where should files from the other PC go?" };
+            if (dlg.ShowDialog(this) == true) _engine.Settings.Share.DropFolder = dlg.FolderName;
+        }
+
+        void ShareFirewall_Click(object sender, RoutedEventArgs e)
+        {
+            var exe = Environment.ProcessPath;
+            const string rule = "MonitorDeck sharing";
+            var cmd = $"/c netsh advfirewall firewall delete rule name=\"{rule}\" >nul & netsh advfirewall firewall add rule name=\"{rule}\" dir=in action=allow program=\"{exe}\" enable=yes profile=private,domain";
+            try
+            {
+                var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", cmd) { Verb = "runas", UseShellExecute = true, WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden });
+                p?.WaitForExit(15000);
+                SetStatus(p?.ExitCode == 0 ? "MonitorDeck is allowed through Windows Firewall (on private networks)." : "Windows Firewall wasn't changed.");
+            }
+            catch { SetStatus("Windows Firewall wasn't changed."); }
         }
 
         public string[] ZoneTriggers => ZoneSettings.Triggers;
@@ -750,7 +795,7 @@ namespace MonitorDeck.UI
             Scroller.ScrollToTop();
         }
 
-        IEnumerable<StackPanel> Pages => new[] { PageMonitors, PageHotkeys, PageWindows, PageWallpaper, PageFading, PageTaskbars, PageStart, PageWidgets, PageScenes, PageTools, PageLook, PageMouse, PageTriggers, PageGeneral };
+        IEnumerable<StackPanel> Pages => new[] { PageMonitors, PageHotkeys, PageWindows, PageWallpaper, PageFading, PageTaskbars, PageStart, PageWidgets, PageScenes, PageTools, PageLook, PageMouse, PageShare, PageTriggers, PageGeneral };
 
         /// <summary>Fades an element in while it glides up a little (new pages, the window opening).</summary>
         static void AnimateIn(FrameworkElement el, double rise)

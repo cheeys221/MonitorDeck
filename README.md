@@ -19,6 +19,7 @@ Windows Settings › Apps › Installed apps, where you can uninstall it.
 | Monitor fading | Dims monitors you aren't using |
 | Taskbars | A taskbar on each secondary monitor showing only that monitor's windows, with clock |
 | Mouse | Edge wrapping, lock cursor to a monitor, jump to next monitor |
+| Share with another PC | One mouse and keyboard for two PCs on the same network: move the pointer off the edge facing the other PC to use it there, copied text comes along, and files dragged across the edge are copied to wherever you drop them. Paired with a key; everything sent is encrypted |
 | Triggers | Run any action when a matching window opens or gets focus |
 | Tray | Quick access to layouts, display profiles, fading, wallpaper |
 

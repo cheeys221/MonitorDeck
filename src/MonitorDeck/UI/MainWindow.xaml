@@ -53,6 +53,7 @@
                     <ListBoxItem Content="Tools" Tag="PageTools"/>
                     <ListBoxItem Content="Look &amp; feel" Tag="PageLook"/>
                     <ListBoxItem Content="Mouse" Tag="PageMouse"/>
+                    <ListBoxItem Content="Share with another PC" Tag="PageShare"/>
                     <ListBoxItem Content="Triggers" Tag="PageTriggers"/>
                     <ListBoxItem Content="General" Tag="PageGeneral"/>
                 </ListBox>
@@ -1092,6 +1093,64 @@
                                 <CheckBox Content="Wrap around top and bottom edges" IsChecked="{Binding Mouse.WrapVertical}"/>
                                 <CheckBox Content="Stop the cursor getting stuck where monitors of different sizes don't line up" IsChecked="{Binding Mouse.PreventSnagging}"/>
                                 <TextBlock Style="{StaticResource Sub}" Margin="0,12,0,0" Text="Related hotkeys: &quot;Lock cursor to current monitor&quot; (Ctrl + Alt + L) and &quot;Jump cursor to next monitor&quot; (Ctrl + Alt + M)."/>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- ===================== SHARE WITH ANOTHER PC ===================== -->
+                    <StackPanel x:Name="PageShare" Style="{StaticResource Page}">
+                        <TextBlock Text="Share with another PC" Style="{StaticResource H1}"/>
+                        <TextBlock Style="{StaticResource Sub}" Text="Use one mouse and keyboard on two PCs on the same network. Move the pointer off the edge that faces the other PC and it carries on over there; move it back to return. Drag files across the edge and drop them on the other PC's desktop or into an open folder to copy them there. Set this up the same way on both PCs."/>
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <CheckBox Content="Share this PC's mouse, keyboard and files with my other PC" IsChecked="{Binding Share.Enabled}"/>
+                                <TextBlock x:Name="ShareStatusText" Margin="0,12,0,0" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                <TextBlock x:Name="ShareThisPcText" Style="{StaticResource Sub}" Margin="0,4,0,0"/>
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Text="Pairing key" Style="{StaticResource H2}"/>
+                                <TextBlock Style="{StaticResource Sub}" Text="Both PCs need exactly the same key. Copy this one to the other PC (or type the other PC's key here). Only PCs that know the key can connect, and everything sent between them is encrypted with it."/>
+                                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                    <TextBox Text="{Binding Share.Key, UpdateSourceTrigger=PropertyChanged}" Width="300" FontFamily="Consolas" FontSize="15"/>
+                                    <Button Content="Copy" Margin="8,0,0,0" Click="ShareCopyKey_Click"/>
+                                    <Button Content="New key" Margin="8,0,0,0" Click="ShareNewKey_Click"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Text="Where the other PC is" Style="{StaticResource H2}"/>
+                                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                    <TextBlock Text="The other PC's screen is" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                    <ComboBox Width="120" SelectedItem="{Binding Share.Side}" ItemsSource="{Binding ShareSides, RelativeSource={RelativeSource AncestorType=Window}}"/>
+                                    <TextBlock Text="this PC's screens" VerticalAlignment="Center" Margin="10,0,0,0"/>
+                                </StackPanel>
+                                <TextBlock Style="{StaticResource Sub}" Margin="0,8,0,0" Text="Choose it on one PC; the other one switches to match by itself. (Left means the pointer crosses over at the left edge of your screens.)"/>
+                                <TextBlock Text="Other PC's name or IP address (optional)" Style="{StaticResource Label}" Margin="0,14,0,4"/>
+                                <TextBox Text="{Binding Share.PeerHost}" Width="300" HorizontalAlignment="Left"/>
+                                <TextBlock Style="{StaticResource Sub}" Margin="0,4,0,0" Text="Leave this blank and the PCs find each other on the network. Fill it in if they don't (some routers block that)."/>
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Text="Clipboard and files" Style="{StaticResource H2}"/>
+                                <CheckBox Content="Bring copied text along when the pointer moves to the other PC" IsChecked="{Binding Share.ShareClipboard}" Margin="0,6,0,0"/>
+                                <TextBlock Text="Files dropped onto something that isn't a folder (an app, the taskbar) are saved in" Style="{StaticResource Label}" Margin="0,14,0,4"/>
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBox x:Name="ShareFolderBox" Text="{Binding Share.DropFolder}" Width="360"/>
+                                    <Button Content="Choose…" Margin="8,0,0,0" Click="ShareFolder_Click"/>
+                                </StackPanel>
+                                <TextBlock Style="{StaticResource Sub}" Margin="0,4,0,0" Text="Blank means your Downloads folder. Dropping on the desktop or into an open File Explorer window copies the files right there."/>
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Text="If the PCs can't find each other" Style="{StaticResource H2}"/>
+                                <TextBlock Style="{StaticResource Sub}" Text="Windows Firewall has to let MonitorDeck through on both PCs. If Windows asked about MonitorDeck when you turned sharing on, choose Allow. Or click below (Windows asks for permission). Your network also needs to be set to Private in Windows Settings › Network &amp; internet."/>
+                                <Button Content="Allow MonitorDeck through the firewall" HorizontalAlignment="Left" Margin="0,10,0,0" Click="ShareFirewall_Click"/>
+                                <TextBlock Style="{StaticResource Sub}" Margin="0,12,0,0" Text="Stuck on the other PC? Press Ctrl + Alt + Home to bring the pointer back. Windows doesn't let other programs type into apps running as administrator or on the lock screen, so those need the PC's own keyboard."/>
                             </StackPanel>
                         </Border>
                     </StackPanel>

@@ -34,6 +34,7 @@ namespace MonitorDeck.Core
         public WallpaperExtras WallpaperExtras { get; set; } = new WallpaperExtras();
         public GeneralExtras General { get; set; } = new GeneralExtras();
         public ProSettings Pro { get; set; } = new ProSettings();
+        public ShareSettings Share { get; set; } = new ShareSettings();
         public ObservableCollection<WindowProfile> WindowProfiles { get; set; } = new ObservableCollection<WindowProfile>();
         public ObservableCollection<DisplayProfile> DisplayProfiles { get; set; } = new ObservableCollection<DisplayProfile>();
         public ObservableCollection<TriggerRule> Triggers { get; set; } = new ObservableCollection<TriggerRule>();
@@ -471,6 +472,8 @@ namespace MonitorDeck.Core
             s.General ??= new GeneralExtras();
             s.Pro ??= new ProSettings();
             s.Pro.Normalize();
+            s.Share ??= new ShareSettings();
+            s.Share.Normalize();
             s.Widgets.Pages ??= new ObservableCollection<string>();
             if (s.Taskbar.IconScale < 60 || s.Taskbar.IconScale > 200) s.Taskbar.IconScale = 100;
             s.Taskbar.IconSpacing = Math.Clamp(s.Taskbar.IconSpacing, 0, 40);

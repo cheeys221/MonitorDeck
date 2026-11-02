@@ -61,6 +61,9 @@ namespace MonitorDeck
                 Shutdown();
                 return;
             }
+            // Test builds: run two sharing connections against each other and write share-test.txt (--share-test <folder>).
+            int shareArg = Array.IndexOf(e.Args, "--share-test");
+            if (shareArg >= 0 && shareArg + 1 < e.Args.Length) { Core.ShareTest.Run(e.Args[shareArg + 1]); Shutdown(); return; }
             int sndArg = Array.IndexOf(e.Args, "--cat-sounds");
             if (sndArg >= 0 && sndArg + 1 < e.Args.Length) { UI.CatSounds.WriteSynth(e.Args[sndArg + 1]); Shutdown(); return; }
             int paArg = Array.IndexOf(e.Args, "--pet-app-test");
