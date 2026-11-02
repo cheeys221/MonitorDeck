@@ -737,10 +737,16 @@ namespace MonitorDeck.UI
                 Dispatcher.BeginInvoke(new Action(() => { _holes = holes ?? Array.Empty<RECT>(); if (Win32.IsWindowVisible(Hwnd)) ApplyHoles(); }));
             }
 
+            /// <summary>
+            /// A gap around the pointer while a button is held on a window's close button. Without it the overlay pops up
+            /// under the pointer mid-click, the app thinks the pointer left its button, and ignores the release.
+            /// </summary>
+            public RECT? PressHole;
+
             void ApplyHoles()
             {
                 var rgn = CreateRectRgn(0, 0, _area.Width, _area.Height);
-                foreach (var h in _holes)
+                foreach (var h in PressHole is RECT ph ? _holes.Append(ph) : _holes)
                 {
                     var hole = CreateRectRgn(h.Left - _area.Left, h.Top - _area.Top, h.Right - _area.Left, h.Bottom - _area.Top);
                     CombineRgn(rgn, rgn, hole, 4); // RGN_DIFF
@@ -802,6 +808,7 @@ namespace MonitorDeck.UI
 
             public void HideNow()
             {
+                PressHole = null;
                 ClearMeshes();
                 Layer.Children.Clear();
                 Win32.ShowWindow(Hwnd, 0);

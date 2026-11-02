@@ -198,12 +198,12 @@ namespace MonitorDeck.UI
                     // Its own minimize or maximize button, or the plain title bar: not a close.
                     if (a != 20 && b != 20 && (a is 8 or 9 or 2 || b is 8 or 9)) return;
                     shot.Ttl = a == 20 || b == 20 ? 15 : 4; // a drawn-on button is less certain: keep it briefly
-                    Keep(root, shot);
+                    Keep(root, shot, pt);
                 }
                 else if (Hit(root) == 20 || (w != root && Hit(w) == 20))
                 {
                     var shot = Shoot(root, new Point(pt.X, pt.Y));
-                    if (shot != null) Keep(root, shot);
+                    if (shot != null) Keep(root, shot, pt);
                 }
             }
             catch { }
@@ -228,7 +228,8 @@ namespace MonitorDeck.UI
         void Keep(IntPtr h, BitmapSource picture, RECT r, Point hit) =>
             Keep(h, new Primed { Picture = picture, Rect = r, Hit = hit, At = DateTime.UtcNow, Taken = Stopwatch.GetTimestamp(), Ttl = 15 });
 
-        void Keep(IntPtr h, Primed shot)
+        /// <param name="press">Where the mouse button went down on the close button, if it did: the overlay leaves a gap there.</param>
+        void Keep(IntPtr h, Primed shot, POINT? press = null)
         {
             FindTarget(h, shot);
             var r = shot.Rect;
@@ -257,7 +258,13 @@ namespace MonitorDeck.UI
                 {
                     EnsureThread();
                     UpdateHoles();
-                    _fx.BeginInvoke(new Action(() => { Cover(CloseArea(style, r)); HideSoonIfIdle(); }));
+                    _fx.BeginInvoke(new Action(() =>
+                    {
+                        // The button is still held: keep the overlay off the pointer, or the app misses the release.
+                        if (press is POINT q) _overlay.PressHole = new RECT(q.X - 160, q.Y - 90, q.X + 160, q.Y + 90);
+                        Cover(CloseArea(style, r));
+                        HideSoonIfIdle();
+                    }));
                 }
                 catch { }
             }));
@@ -528,6 +535,7 @@ namespace MonitorDeck.UI
                 if (ShaderStyles.Contains(style) && Shader(style) == null) style = a.Style = "Disintegrate"; // no shader support on this PC
                 var r = p.Rect;
                 int ext = MeltRoom(r);
+                _overlay.PressHole = null; // the window's gone: the effect draws everywhere again
                 Cover(CloseArea(style, r));
                 // Closing a window activates the next one, and an always-on-top one would come up over the overlay.
                 Win32.SetWindowPos(_overlay.Hwnd, Win32.HWND_TOPMOST, 0, 0, 0, 0, Win32.SWP_NOMOVE | Win32.SWP_NOSIZE | Win32.SWP_NOACTIVATE);
