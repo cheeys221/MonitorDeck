@@ -1106,6 +1106,7 @@
                                 <CheckBox Content="Share this PC's mouse, keyboard and files with my other PC" IsChecked="{Binding Share.Enabled}"/>
                                 <TextBlock x:Name="ShareStatusText" Margin="0,12,0,0" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap"/>
                                 <TextBlock x:Name="ShareThisPcText" Style="{StaticResource Sub}" Margin="0,4,0,0"/>
+                                <Button x:Name="ShareUpdateButton" HorizontalAlignment="Left" Margin="0,10,0,0" Visibility="Collapsed" Click="ShareUpdate_Click"/>
                             </StackPanel>
                         </Border>
                         <Border Style="{StaticResource Card}">

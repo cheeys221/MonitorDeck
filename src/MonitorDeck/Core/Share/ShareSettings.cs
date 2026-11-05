@@ -25,6 +25,8 @@ namespace MonitorDeck.Core
         public bool ShareClipboard { get => _shareClipboard; set => Set(ref _shareClipboard, value); }
         /// <summary>Where files dropped onto something that isn't a folder are saved. Blank: Downloads.</summary>
         public string DropFolder { get => _dropFolder; set => Set(ref _dropFolder, value); }
+        /// <summary>A version offered by the other PC that the person said no to (offered again only once a newer one turns up).</summary>
+        public string SkippedUpdate { get; set; } = "";
 
         public void Normalize()
         {

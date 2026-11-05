@@ -43,14 +43,18 @@ namespace MonitorDeck.Core
 
                 var filesA = new ShareFiles(() => a);
                 var filesB = new ShareFiles(() => b);
+                var updA = new ShareUpdate(() => a);
+                var updB = new ShareUpdate(() => b);
                 var moves = new List<(int, int)>();
                 var gotAll = new ManualResetEventSlim();
                 void Wire(ShareLink link, ShareFiles files, bool countMoves)
                 {
+                    var upd = link == a ? updA : updB;
                     link.Received += (l, data) =>
                     {
                         using var r = new BinaryReader(new MemoryStream(data), Encoding.UTF8);
                         byte t = r.ReadByte();
+                        if (t >= ShareMsg.UpdateRequest && t <= ShareMsg.UpdateEnd) { upd.Handle(t, r); return; }
                         if (t == ShareMsg.Move && countMoves)
                         {
                             lock (moves) { moves.Add((r.ReadInt32(), r.ReadInt32())); if (moves.Count == 3000) gotAll.Set(); }
@@ -111,6 +115,8 @@ namespace MonitorDeck.Core
                 Check(second?.Error == null && File.Exists(Path.Combine(dst, "big file (2).bin")) && File.Exists(Path.Combine(dst, "Pics (2)", "sub", "b.txt")),
                     "copying again doesn't overwrite: 'big file (2).bin' and 'Pics (2)'");
 
+                UpdateChecks(a, updA, updB, Check, log);
+
                 // A message trying to write outside the drop folder is refused.
                 Check(ShareFiles.SplitRelative("../evil.txt") == null && ShareFiles.SplitRelative("a/../../evil") == null && ShareFiles.SplitRelative("C:/x") == null
                       && ShareFiles.SplitRelative("/x") == null && ShareFiles.SplitRelative("CON") == null && ShareFiles.SplitRelative("ok/fine.txt")?.Length == 2,
@@ -130,6 +136,61 @@ namespace MonitorDeck.Core
                 failures++;
             }
             Write(folder, log, failures);
+        }
+
+        /// <summary>
+        /// Updating from the other PC, with the installer actually installed on this PC (A is the newer PC, B the older):
+        /// it arrives intact and passes the checks, and a refusal, a wrong version or an unasked-for file go nowhere.
+        /// </summary>
+        static void UpdateChecks(ShareLink a, ShareUpdate updA, ShareUpdate updB, Action<bool, string> Check, StringBuilder log)
+        {
+            var installed = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "MonitorDeck", "Uninstall.exe");
+            if (!File.Exists(installed)) { log.AppendLine("SKIP update checks: MonitorDeck isn't installed on this PC"); return; }
+            var have = ShareUpdate.Parse(System.Diagnostics.FileVersionInfo.GetVersionInfo(installed).ProductVersion);
+            updA.SourcePath = () => installed;
+            updA.Current = () => have;
+            updB.Current = () => new Version(0, 0, 1);
+
+            string ready = null, said = null;
+            var done = new ManualResetEventSlim();
+            updB.Ready += (p, v) => { ready = p; done.Set(); };
+            updB.Progress += t => { said = t; if (t.Contains("stopped") || t.Contains("couldn't")) done.Set(); };
+
+            Check(updA.Sendable() == have, $"this PC can send its installed version ({have})");
+            Check(ShareUpdate.DefaultVerify(Path.Combine(Path.GetDirectoryName(installed), "MonitorDeck.exe"), have) != null, "the app itself isn't taken for an installer");
+
+            // Something sent without being asked for is ignored.
+            a.Send(ShareMsg.Build(ShareMsg.UpdateBegin, w => { w.Write(have.ToString()); w.Write(5L * 1024 * 1024); }));
+            a.Send(ShareMsg.Build(ShareMsg.UpdateData, w => { w.Write(4); w.Write(new byte[4]); }));
+            Thread.Sleep(300);
+            Check(!updB.Busy && ready == null && !File.Exists(Path.Combine(Path.GetTempPath(), $"MonitorDeckSetup-{have}-from-other-PC.exe")), "an installer that wasn't asked for is ignored");
+
+            // Asking for a version the other PC doesn't have: refused.
+            done.Reset(); said = null;
+            updB.Request(new Version(have.Major, have.Minor, have.Build + 1));
+            Check(done.Wait(10000) && ready == null && said?.Contains("couldn't send") == true && !updB.Busy, "asking for a version the other PC doesn't have is refused: " + said);
+
+            // The real thing.
+            done.Reset(); said = null;
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            updB.Request(have);
+            bool arrived = done.Wait(TimeSpan.FromMinutes(3));
+            Check(arrived && ready != null, $"the installer arrived and passed the checks ({clock.Elapsed.TotalSeconds:0.0} s, {new FileInfo(installed).Length / 1048576} MB)" + (ready == null ? ": " + said : ""));
+            if (ready != null)
+            {
+                using var sha = SHA256.Create();
+                byte[] h1, h2;
+                using (var f = File.OpenRead(installed)) h1 = sha.ComputeHash(f);
+                using (var f = File.OpenRead(ready)) h2 = sha.ComputeHash(f);
+                Check(h1.SequenceEqual(h2), "it's identical to the sender's installer");
+                File.Delete(ready);
+            }
+
+            // The other PC has nothing it can send (e.g. a developer build).
+            done.Reset(); said = null; ready = null;
+            updA.SourcePath = () => null;
+            updB.Request(have);
+            Check(done.Wait(10000) && ready == null && said?.Contains("couldn't send") == true, "a PC with nothing to send says so: " + said);
         }
 
         static void Write(string folder, StringBuilder log, int failures)

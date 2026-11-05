@@ -98,6 +98,70 @@ namespace MonitorDeck.Core
             _keyProc = KeyHook;
             Files = new ShareFiles(() => _link);
             Files.Finished += r => UI(() => OnFilesFinished(r));
+            Update = new ShareUpdate(() => _link);
+            Update.Progress += text => UI(() => Toast.Show("", text, 4));
+            Update.Sending += text => { if (text != null) UI(() => Toast.Show("", text, 4)); };
+            Update.Ready += (path, v) => UI(() => InstallUpdate(path, v));
+        }
+
+        // ================= updating from the other PC =================
+
+        public ShareUpdate Update { get; }
+        volatile Version _peerVersion;
+
+        /// <summary>The other PC's MonitorDeck version (null when not connected, or it didn't say).</summary>
+        public Version PeerVersion => _link != null ? _peerVersion : null;
+        public string PeerName => _link != null ? _peerName : null;
+        static Version ThisVersion => ShareUpdate.Short(Updater.Current);
+        /// <summary>The other PC has a newer MonitorDeck that this one could update to.</summary>
+        public bool PeerIsNewer => PeerVersion is Version v && v > ThisVersion;
+
+        /// <summary>
+        /// Gets the other PC's newer version and installs it. <paramref name="ask"/>: ask first (when it's offered on
+        /// connecting); "No" then skips that version until a newer one turns up.
+        /// </summary>
+        public void UpdateFromPeer(bool ask)
+        {
+            var v = PeerVersion;
+            string name = PeerName;
+            if (v == null || v <= ThisVersion || Update.Busy) return;
+            if (ask)
+            {
+                if (_s?.SkippedUpdate == v.ToString()) return;
+                var answer = MessageBox.Show($"{name} has MonitorDeck {v}. This PC has {ThisVersion}.\n\nCopy the new version over from {name} and install it now? MonitorDeck restarts when it's done.",
+                    "MonitorDeck update", MessageBoxButton.YesNo, MessageBoxImage.Information);
+                if (answer != MessageBoxResult.Yes)
+                {
+                    if (_s != null) { _s.SkippedUpdate = v.ToString(); _e.Save(); }
+                    return;
+                }
+                if (PeerVersion != v) return; // disconnected meanwhile
+            }
+            Update.Request(v);
+        }
+
+        void InstallUpdate(string path, Version v)
+        {
+            try
+            {
+                Log.Info($"Sharing: installing {v} received from {_peerName}");
+                Toast.Show("", $"Installing MonitorDeck {v}. It'll restart in a moment.", 5);
+                Process.Start(new ProcessStartInfo(path, "--quiet") { UseShellExecute = true });
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "Share update install");
+                MessageBox.Show("Couldn't start the update: " + ex.Message, "MonitorDeck update");
+            }
+        }
+
+        string VersionNote()
+        {
+            var v = _peerVersion;
+            if (v == null) return "";
+            if (v > ThisVersion) return $" It has MonitorDeck {v}, newer than this PC's {ThisVersion}.";
+            if (v < ThisVersion) return $" It has MonitorDeck {v}; this PC has {ThisVersion}, which it can update to from its own Share page.";
+            return "";
         }
 
         static void UI(Action a) => Application.Current?.Dispatcher.BeginInvoke(a, DispatcherPriority.Send);
@@ -298,8 +362,9 @@ namespace MonitorDeck.Core
                 if (r.ReadByte() != ShareMsg.Hello) throw new InvalidDataException("The other PC said something unexpected.");
                 string id = r.ReadString(), name = r.ReadString(), side = r.ReadString();
                 long at = r.ReadInt64();
+                string version = r.BaseStream.Position < r.BaseStream.Length ? r.ReadString() : "";
                 if (id == _deviceId || ct.IsCancellationRequested) { link.Dispose(); return; }
-                Adopt(link, id, name, side, at);
+                Adopt(link, id, name, side, at, ShareUpdate.Parse(version));
             }
             catch (ShareKeyMismatchException)
             {
@@ -315,14 +380,15 @@ namespace MonitorDeck.Core
             }
         }
 
-        void Adopt(ShareLink link, string id, string name, string side, long at)
+        void Adopt(ShareLink link, string id, string name, string side, long at, Version version)
         {
             lock (_gate)
             {
                 if (_link != null) { link.Dispose(); return; }
-                _link = link;
                 _peerId = id;
                 _peerName = name;
+                _peerVersion = version;
+                _link = link;
             }
             link.Received += OnMessage;
             link.Closed += OnClosed;
@@ -331,8 +397,11 @@ namespace MonitorDeck.Core
             RefreshMonitors();
             StartInput();
             Log.Info($"Sharing: connected to {name} ({link.Address})");
-            SetStatus($"Connected to {name} ({link.Address}).");
+            SetStatus($"Connected to {name} ({link.Address})." + VersionNote());
             UI(() => Toast.Show("", $"Connected to {name}", 2.5));
+            // The other PC has a newer MonitorDeck: offer it (once the "connected" note has been seen).
+            if (version != null && version > ThisVersion)
+                Task.Delay(2500).ContinueWith(_ => UI(() => { if (_link == link) UpdateFromPeer(true); }));
         }
 
         void OnClosed(ShareLink link, string reason)
@@ -345,6 +414,7 @@ namespace MonitorDeck.Core
             EndControlling(null);
             EndControlled(false);
             Files.OnDisconnected();
+            Update.OnDisconnected();
             StopInput();
             UI(() => { CancelIncoming(); CatchFailed(false); _cover?.Off(); });
             string name = _peerName;
@@ -894,6 +964,9 @@ namespace MonitorDeck.Core
                         if (Array.IndexOf(ShareSettings.Sides, side) >= 0) AdoptSide(ShareSettings.Opposite(side), at);
                         break;
                     }
+                case ShareMsg.UpdateRequest or ShareMsg.UpdateRefused or ShareMsg.UpdateBegin or ShareMsg.UpdateData or ShareMsg.UpdateEnd:
+                    Update.Handle(type, r);
+                    break;
                 default: Files.Handle(type, r); break;
             }
         }

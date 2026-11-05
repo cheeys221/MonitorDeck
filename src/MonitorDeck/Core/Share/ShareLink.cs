@@ -227,7 +227,8 @@ namespace MonitorDeck.Core
     {
         public const byte Hello = 1, Ping = 2, Enter = 3, Move = 4, Button = 5, Wheel = 6, Key = 7, Return = 8, Release = 9,
             Clipboard = 10, SideSync = 11, Leave = 12,
-            Offer = 20, Request = 21, FileBegin = 22, FileData = 23, FileEnd = 24, OfferDone = 25;
+            Offer = 20, Request = 21, FileBegin = 22, FileData = 23, FileEnd = 24, OfferDone = 25,
+            UpdateRequest = 30, UpdateRefused = 31, UpdateBegin = 32, UpdateData = 33, UpdateEnd = 34;
 
         public static byte[] Build(byte type, Action<BinaryWriter> body = null)
         {

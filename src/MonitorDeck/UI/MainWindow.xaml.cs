@@ -77,6 +77,15 @@ namespace MonitorDeck.UI
         {
             ShareStatusText.Text = _engine.Share.Status;
             ShareThisPcText.Text = "This PC: " + ShareManager.ThisPc;
+            bool newer = _engine.Share.PeerIsNewer;
+            ShareUpdateButton.Visibility = newer ? Visibility.Visible : Visibility.Collapsed;
+            if (newer) ShareUpdateButton.Content = $"Update this PC to MonitorDeck {_engine.Share.PeerVersion} from {_engine.Share.PeerName}";
+        }
+
+        void ShareUpdate_Click(object sender, RoutedEventArgs e)
+        {
+            if (_engine.Share.Update.Busy) { SetStatus("The update is already on its way."); return; }
+            _engine.Share.UpdateFromPeer(false);
         }
 
         void ShareCopyKey_Click(object sender, RoutedEventArgs e)
