@@ -25,6 +25,7 @@ namespace MonitorDeck.UI
             PicturePet(dir);
             Life(dir);
             File.WriteAllLines(Path.Combine(dir, "crowd.txt"), new[] { Crowd(false), Crowd(true) });
+            File.WriteAllText(Path.Combine(dir, "pet-click.txt"), PetClick());
             foreach (var k in new[] { PetKind.Dog, PetKind.Fox, PetKind.Bunny, PetKind.Chinchilla, PetKind.Hamster, PetKind.GuineaPig, PetKind.Hedgehog }) Counts(dir, k);
         }
 
@@ -275,6 +276,31 @@ namespace MonitorDeck.UI
             }
             return $"{(avoid ? "with" : "without")} personal space: overlapping {overlapFrames / 60.0:0} pet-pair seconds, walked through another {throughs} times, stopped for another pet {met} times"
                 + (avoid ? "\n  overlaps: " + string.Join(", ", causes.OrderByDescending(kv => kv.Value).Take(8).Select(kv => $"{kv.Key} {kv.Value / 60.0:0.0}s")) : "");
+        }
+
+        /// <summary>
+        /// Petting a pet on the taskbar (a click without moving it), and letting go of one right where it stood:
+        /// both should stay on the taskbar, not drop behind it to the screen's bottom.
+        /// </summary>
+        public static string PetClick()
+        {
+            var screen = new RECT(0, 0, 1920, 1080);
+            var bar = new RECT(0, 1032, 1920, 1080);
+            var surfaces = Weather.BuildSurfaces(new List<(string, RECT)>(), new List<(string, RECT)> { ("bar", bar) }, new List<RECT>(), new List<(RECT, RECT)> { (screen, new RECT(0, 0, 1920, 1032)) });
+            string Try(bool click)
+            {
+                var pet = new CatBrain(5) { Scale = 1.5, X = 900, Y = 0, Screens = new List<RECT> { screen }, Surfaces = surfaces };
+                for (int i = 0; i < 240 && pet.Key != "bar"; i++) pet.Step(1 / 60.0); // drop it onto the taskbar
+                for (int i = 0; i < 30; i++) pet.Step(1 / 60.0);
+                double y0 = pet.Y;
+                pet.Grab(pet.X, pet.Y - 30);
+                pet.HoldAt(pet.X, pet.Y - 30 - pet.Y + pet.Y); // not moved
+                pet.Step(1 / 60.0);
+                pet.Release(click);
+                for (int i = 0; i < 120; i++) pet.Step(1 / 60.0);
+                return $"{(click ? "petted" : "let go in place")}: on {pet.Key ?? "nothing"}, {pet.State}, feet at {pet.Y:0} (taskbar top {y0:0})";
+            }
+            return Try(true) + "\n" + Try(false);
         }
 
         static void Sheet(List<(double T, BitmapSource B)> frames, string file)

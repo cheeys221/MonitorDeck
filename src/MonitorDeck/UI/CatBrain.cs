@@ -262,6 +262,9 @@ namespace MonitorDeck.UI
         {
             LetGo(quietly: true);
             _grabDx = X - cx; _grabDy = Y - cy;
+            // Where it was standing, so a click (petting it) can put it straight back there.
+            _heldFrom = OnSomething ? Key : null;
+            _heldAt = new System.Windows.Point(X, Y);
             Key = null;
             _drag.Clear();
             Go(Act.Held);
@@ -279,6 +282,20 @@ namespace MonitorDeck.UI
         public void Release(bool click)
         {
             if (State != Act.Held) return;
+            // Petted (clicked without being moved): it stays right where it was, on the taskbar, window or ground, and
+            // purrs. (Falling from there would start exactly on that edge, which doesn't count as landing on it.)
+            if (click && _heldFrom != null && Math.Abs(X - _heldAt.X) < 8 && Math.Abs(Y - _heldAt.Y) < 8)
+            {
+                var seg = Surfaces.FirstOrDefault(s => s.Key == _heldFrom && _heldAt.X >= s.X0 - 4 && _heldAt.X <= s.X1 + 4);
+                if (seg != null)
+                {
+                    StandOn(seg, _heldAt.X);
+                    _heldFrom = null;
+                    StartPurr();
+                    return;
+                }
+            }
+            _heldFrom = null;
             if (_drag.Count >= 2)
             {
                 var a = _drag[0]; var b = _drag[^1];
@@ -293,6 +310,8 @@ namespace MonitorDeck.UI
         }
 
         bool _purrNext;
+        string _heldFrom;
+        System.Windows.Point _heldAt;
 
         /// <summary>Clicked without being moved: it purrs (after landing, if it was picked up).</summary>
         public void Pet()
@@ -462,7 +481,8 @@ namespace MonitorDeck.UI
             if (Vy > 0)
                 foreach (var s in Surfaces.OrderBy(s => s.Y))
                 {
-                    if (X < s.X0 || X > s.X1 || oy >= s.Y || Y < s.Y || s.Key == _dropThrough) continue; // must come down onto it from above (not start on it)
+                    // Must come down onto it from above; starting exactly on its edge counts (set down or let go right on it).
+                    if (X < s.X0 || X > s.X1 || oy > s.Y || Y < s.Y || s.Key == _dropThrough) continue;
                     StandOn(s, X);
                     Note?.Invoke("landed on " + s.Key);
                     if (_pounce && Hold != null) { _pounce = false; Go(Act.Kick, Rnd(1.3, 2.0)); }
